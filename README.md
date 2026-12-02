@@ -26,7 +26,7 @@ services:
     ports: ["8765:8765"]
     volumes:
       - /mnt/user/appdata/recipesearch:/data     # index, OCR cache (writable)
-      - /mnt/user/Cookbooks:/books:ro            # your books, read-only
+      - /path/to/your/cookbooks:/books:ro        # your books, read-only (change this)
 ```
 
 ```bash

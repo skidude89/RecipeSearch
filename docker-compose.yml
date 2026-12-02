@@ -11,7 +11,7 @@ services:
       - /mnt/user/appdata/recipesearch:/data
       # Your cookbooks, read-only. Mount the parent of everything you want to index; you pick the
       # actual directories in the web UI (Libraries -> Add a directory).
-      - /mnt/user/Cookbooks:/books:ro
+      - /path/to/your/cookbooks:/books:ro   # CHANGE THIS to your books folder (e.g. /mnt/user/<share>)
     # environment:
     #   --- all optional; uncomment the block and the lines you want ---
       # INGEST_WORKERS: 2          # books extracted in parallel (OCR is CPU heavy)

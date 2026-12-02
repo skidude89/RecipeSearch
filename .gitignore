@@ -27,3 +27,6 @@ venv/
 .vscode/
 .idea/
 .claude/
+
+# personal deployment notes
+docs/UNRAID-Ty.md
