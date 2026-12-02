@@ -12,8 +12,8 @@ services:
       # Your cookbooks, read-only. Mount the parent of everything you want to index; you pick the
       # actual directories in the web UI (Libraries -> Add a directory).
       - /mnt/user/Cookbooks:/books:ro
-    environment:
-      # --- all optional ---
+    # environment:
+    #   --- all optional; uncomment the block and the lines you want ---
       # INGEST_WORKERS: 2          # books extracted in parallel (OCR is CPU heavy)
       # SCAN_INTERVAL: 900         # seconds between automatic scans for new books; 0 = manual only
       # OCR: "true"                # OCR PDFs with missing/garbled text
