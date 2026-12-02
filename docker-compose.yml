@@ -1,0 +1,25 @@
+services:
+  recipesearch:
+    image: ghcr.io/skidude89/recipesearch:latest
+    build: .
+    container_name: recipesearch
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      # The index, OCR cache and vocabulary live here. Must be writable by the container user (99:100 by default).
+      - /mnt/user/appdata/recipesearch:/data
+      # Your cookbooks, read-only. Mount the parent of everything you want to index; you pick the
+      # actual directories in the web UI (Libraries -> Add a directory).
+      - /mnt/user/Cookbooks:/books:ro
+    environment:
+      # --- all optional ---
+      # INGEST_WORKERS: 2          # books extracted in parallel (OCR is CPU heavy)
+      # SCAN_INTERVAL: 900         # seconds between automatic scans for new books; 0 = manual only
+      # OCR: "true"                # OCR PDFs with missing/garbled text
+      # OCR_LANG: eng              # e.g. eng+spa
+      # OLLAMA_URL: http://192.168.1.50:11434   # enables the optional LLM title-repair pass
+      # OLLAMA_MODEL: qwen3:8b
+      # APP_USER: admin            # set both to require a login
+      # APP_PASS: change-me
+      # TZ: Etc/UTC               # your timezone, for log timestamps

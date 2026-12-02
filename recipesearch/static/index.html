@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recipe Index</title>
+<style>
+  :root {
+    --bg: #faf8f5; --card: #ffffff; --ink: #1f1b16; --muted: #75695c; --line: #e6dfd5;
+    --accent: #b4491f; --accent-ink: #ffffff; --inc: #2f6b3a; --inc-bg: #e3f1e5;
+    --exc: #9b2c2c; --exc-bg: #f8e1e0; --mark: #ffe9a8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17140f; --card: #211d17; --ink: #f1ebe2; --muted: #a49886; --line: #342e25;
+      --accent: #e0703f; --accent-ink: #1a0e07; --inc: #8fd49b; --inc-bg: #1f3524;
+      --exc: #f19a96; --exc-bg: #3d2020; --mark: #5a4a14;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 16px 8px; max-width: 1100px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -.01em; }
+  .sub { color: var(--muted); font-size: .9rem; margin-bottom: 14px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--card);
+         border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+  .bar:focus-within { border-color: var(--accent); }
+  .bar input { flex: 1 1 200px; min-width: 120px; border: 0; outline: 0; background: transparent;
+               color: var(--ink); font: inherit; padding: 6px 4px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px;
+          font-size: .88rem; cursor: default; }
+  .chip.inc { background: var(--inc-bg); color: var(--inc); }
+  .chip.exc { background: var(--exc-bg); color: var(--exc); }
+  .chip button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 1rem;
+                 width: 22px; height: 22px; border-radius: 50%; line-height: 1; }
+  .chip button:hover { background: rgba(0,0,0,.12); }
+  .hint { color: var(--muted); font-size: .8rem; margin: 6px 4px 0; }
+  main { max-width: 1100px; margin: 0 auto; padding: 8px 16px 60px; display: grid;
+         grid-template-columns: 230px 1fr; gap: 20px; }
+  aside h2 { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+             margin: 14px 0 6px; }
+  .facet { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left;
+           background: transparent; border: 0; color: var(--ink); font: inherit; font-size: .88rem;
+           padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+  .facet:hover { background: var(--line); }
+  .facet.on { background: var(--accent); color: var(--accent-ink); }
+  .facet.off { background: var(--exc-bg); color: var(--exc); text-decoration: line-through; }
+  .facet.off span:last-child { color: inherit; }
+  .facet span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .facet span:last-child { color: var(--muted); }
+  .facet.on span:last-child { color: inherit; }
+  aside { position: sticky; top: 8px; align-self: start; max-height: calc(100vh - 16px); overflow-y: auto; }
+  .count { color: var(--muted); font-size: .88rem; margin: 6px 0 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+          margin-bottom: 10px; }
+  .card h3 { margin: 0; font-size: 1.05rem; line-height: 1.25; }
+  .meta { color: var(--muted); font-size: .85rem; margin: 2px 0 6px; }
+  .meta a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .meta a:hover { text-decoration: underline; }
+  .ings { margin: 4px 0 0; padding: 0; list-style: none; font-size: .88rem; columns: 2; column-gap: 24px; }
+  .ings li { break-inside: avoid; padding: 1px 0; }
+  mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .more { margin-top: 6px; border: 0; background: transparent; color: var(--accent); cursor: pointer;
+          font: inherit; font-size: .85rem; padding: 0; }
+  .comp { font-size: .82rem; color: var(--muted); margin-top: 6px; }
+  .empty { color: var(--muted); padding: 30px 0; text-align: center; }
+  .pager { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+  .pager button { background: var(--card); color: var(--ink); border: 1px solid var(--line);
+                  border-radius: 8px; padding: 6px 14px; cursor: pointer; font: inherit; }
+  .pager button:disabled { opacity: .4; cursor: default; }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; }
+    aside { order: 2; }
+    .ings { columns: 1; }
+  }
+
+  header { position: relative; }
+  .linkbtn { position: absolute; right: 16px; top: 20px; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+             border-radius: 8px; padding: 5px 12px; font: inherit; font-size: .85rem; cursor: pointer; }
+  .linkbtn:hover { border-color: var(--accent); }
+  .banner { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--inc-bg); color: var(--inc);
+            font-size: .85rem; display: none; cursor: pointer; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink);
+           width: min(760px, 94vw); max-height: 88vh; padding: 0; }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  .dhead { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .dhead h2 { margin: 0; font-size: 1.1rem; }
+  .dbody { padding: 14px 18px 20px; overflow-y: auto; max-height: calc(88vh - 60px); }
+  .dbody h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 8px; }
+  .btn { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px;
+         font: inherit; font-size: .85rem; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn.danger:hover { border-color: var(--exc); color: var(--exc); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .lib { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; }
+  .lib .path { font-weight: 600; word-break: break-all; }
+  .lib .stats { color: var(--muted); font-size: .85rem; margin-top: 2px; }
+  .lib .err { color: var(--exc); font-size: .85rem; margin-top: 4px; }
+  .lib .row { display: flex; gap: 8px; margin-top: 8px; }
+  .bar2 { height: 6px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 8px; }
+  .bar2 > div { height: 100%; background: var(--accent); }
+  .crumb { font-size: .85rem; color: var(--muted); margin-bottom: 8px; word-break: break-all; }
+  .dir { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: .9rem; }
+  .dir:hover { background: var(--line); }
+  .dir small { color: var(--muted); }
+  .tag { font-size: .7rem; padding: 1px 7px; border-radius: 999px; background: var(--inc-bg); color: var(--inc); margin-left: 6px; }
+  .small { font-size: .82rem; color: var(--muted); }
+  .job { font-size: .85rem; padding: 3px 0; }
+</style>
+</head>
+<body>
+<header>
+  <button class="linkbtn" id="libbtn">Libraries</button>
+  <h1>Recipe Index</h1>
+  <div class="sub" id="sub">Search every cookbook at once.</div>
+  <div class="bar" id="bar">
+    <input id="box" type="search" autocomplete="off" autofocus
+           placeholder="Search dishes, or type an ingredient and press Enter" aria-label="Search">
+  </div>
+  <div class="banner" id="banner"></div>
+  <div class="hint">Enter adds the text as a <b>have</b> ingredient. Start with <b>-</b> (e.g. <b>-dairy</b>) to exclude. Plain typing searches titles and ingredients.</div>
+</header>
+<main>
+  <aside>
+    <h2 id="bookhead">Book</h2>
+    <div id="facets"></div>
+  </aside>
+  <section>
+    <div class="count" id="count"></div>
+    <div id="results"></div>
+    <div class="pager" id="pager"></div>
+  </section>
+</main>
+<dialog id="libdlg">
+  <div class="dhead"><h2>Libraries</h2><button class="btn" id="libclose">Close</button></div>
+  <div class="dbody">
+    <div id="libstate"></div>
+    <h3>Add a directory</h3>
+    <div class="small" style="margin-bottom:8px">Pick a Calibre library or any folder of EPUB / PDF files. Large folders are indexed in the background; recipes become searchable as each book finishes.</div>
+    <div class="crumb" id="crumb"></div>
+    <div id="dirs"></div>
+  </div>
+</dialog>
+<script>
+const $ = s => document.querySelector(s);
+const state = { q: "", inc: [], exc: [], ib: [], xb: [], offset: 0, limit: 30 };
+const bookTitles = {};
+let seq = 0, timer = null, facetTimer = null, lastTotal = 0;
+
+const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function terms() {
+  return [...state.q.split(/\s+/), ...state.inc.flatMap(x => x.split(/\s+/))]
+    .map(t => t.replace(/[^\p{L}\p{N}]/gu, "")).filter(t => t.length > 1);
+}
+function hl(text) {
+  let h = esc(text);
+  for (const t of terms()) h = h.replace(new RegExp("(" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi"), "<mark>$1</mark>");
+  return h;
+}
+function renderChips() {
+  document.querySelectorAll(".chip").forEach(e => e.remove());
+  const box = $("#box");
+  const mk = (kind, t) => {
+    const c = document.createElement("span");
+    c.className = "chip " + kind;
+    c.innerHTML = (kind === "exc" ? "no " : "") + esc(t) + '<button aria-label="remove">×</button>';
+    c.querySelector("button").onclick = () => {
+      state[kind].splice(state[kind].indexOf(t), 1); state.offset = 0; renderChips(); run();
+    };
+    $("#bar").insertBefore(c, box);
+  };
+  state.inc.forEach(t => mk("inc", t));
+  state.exc.forEach(t => mk("exc", t));
+}
+function url() {
+  const p = new URLSearchParams({ q: state.q, inc: state.inc.join(","), exc: state.exc.join(","),
+                                  ib: state.ib.join(","), xb: state.xb.join(","),
+                                  limit: state.limit, offset: state.offset });
+  return "/api/search?" + p;
+}
+function hashStr() {
+  return new URLSearchParams({ q: state.q, inc: state.inc.join(","), exc: state.exc.join(","),
+                               ib: state.ib.join(","), xb: state.xb.join(",") }).toString();
+}
+function run() {
+  const id = ++seq;
+  const hasQuery = state.q.trim() || state.inc.length;
+  history.replaceState(null, "", "#" + hashStr());
+  if (!hasQuery) {
+    $("#results").innerHTML = '<div class="empty">Try “lamb shoulder” then add “preserved lemon” as a have-ingredient, or exclude something with “-dairy”.</div>';
+    $("#facets").innerHTML = ""; $("#count").textContent = ""; $("#pager").innerHTML = ""; return;
+  }
+  fetch(url()).then(r => r.json()).then(d => {
+    if (id !== seq) return;
+    if (d.error) { $("#results").innerHTML = '<div class="empty">' + esc(d.error) + '</div>'; return; }
+    lastTotal = d.total;
+    $("#count").textContent = d.total.toLocaleString() + " recipe" + (d.total === 1 ? "" : "s");
+    renderFacets(d.books);
+    renderResults(d.results);
+    renderPager();
+  }).catch(e => { $("#results").innerHTML = '<div class="empty">Search failed: ' + esc(String(e)) + '</div>'; });
+}
+function renderFacets(books) {
+  const f = $("#facets"); f.innerHTML = "";
+  $("#bookhead").textContent = "Book (" + books.length + ")";
+  books.forEach(b => bookTitles[b.id] = b.title);
+  const shown = new Set(books.map(b => b.id));
+  // keep selected books visible even when they have no matches, so they can be cleared
+  [...state.ib, ...state.xb].filter(id => !shown.has(id))
+    .forEach(id => books.push({ id, title: bookTitles[id] || "Book " + id, n: 0 }));
+  books.forEach(b => {
+    const el = document.createElement("button");
+    const mode = () => state.ib.includes(b.id) ? "on" : state.xb.includes(b.id) ? "off" : "";
+    const paint = () => { el.className = "facet " + mode(); el.title = b.title +
+      (mode() === "on" ? " (included: click again to exclude)" : mode() === "off" ? " (excluded: click again to clear)" : " (click to include only this book)"); };
+    el.innerHTML = "<span>" + esc(b.title) + "</span><span>" + b.n + "</span>";
+    paint();
+    // click cycles: none -> include -> exclude -> none. Search is debounced so rapid clicks cycle smoothly.
+    el.onclick = () => {
+      const m = mode();
+      state.ib = state.ib.filter(x => x !== b.id); state.xb = state.xb.filter(x => x !== b.id);
+      if (m === "") state.ib.push(b.id); else if (m === "on") state.xb.push(b.id);
+      paint(); state.offset = 0;
+      clearTimeout(facetTimer); facetTimer = setTimeout(run, 350);
+    };
+    f.appendChild(el);
+  });
+}
+function renderResults(rs) {
+  const el = $("#results");
+  if (!rs.length) { el.innerHTML = '<div class="empty">No recipes match.</div>'; return; }
+  el.innerHTML = "";
+  rs.forEach(r => {
+    const c = document.createElement("div"); c.className = "card";
+    const link = r.has_pdf
+      ? ' · <a target="_blank" rel="noopener" href="/file?book=' + r.book_id + (r.page ? "#page=" + encodeURIComponent(r.page) : "") + '">Open' + (r.page ? " p." + esc(String(r.page)) : " book") + '</a>'
+      : (r.page ? " · p." + esc(String(r.page)) : "");
+    c.innerHTML = "<h3>" + hl(r.title) + "</h3>" +
+      '<div class="meta">' + esc(r.book) + (r.author ? " — " + esc(r.author) : "") + link +
+      (r.yield ? " · " + esc(r.yield) : "") + "</div>" +
+      '<ul class="ings">' + r.ingredients.map(i => "<li>" + hl(i) + "</li>").join("") + "</ul>";
+    if (r.n_ingredients > r.ingredients.length) {
+      const b = document.createElement("button"); b.className = "more";
+      b.textContent = "Show all " + r.n_ingredients + " ingredients";
+      b.onclick = () => fetch("/api/recipe?id=" + r.id).then(x => x.json()).then(d => {
+        c.querySelector(".ings").innerHTML = d.ingredients.map(i => "<li>" + hl(i) + "</li>").join("");
+        if (d.components && d.components.length) {
+          const k = document.createElement("div"); k.className = "comp";
+          k.textContent = "Uses recipes in this book: " + d.components.join(", ");
+          c.appendChild(k);
+        }
+        b.remove();
+      });
+      c.appendChild(b);
+    }
+    el.appendChild(c);
+  });
+}
+function renderPager() {
+  const p = $("#pager"); p.innerHTML = "";
+  if (lastTotal <= state.limit) return;
+  const prev = document.createElement("button"); prev.textContent = "← Prev"; prev.disabled = state.offset === 0;
+  prev.onclick = () => { state.offset = Math.max(0, state.offset - state.limit); run(); scrollTo(0, 0); };
+  const next = document.createElement("button"); next.textContent = "Next →"; next.disabled = state.offset + state.limit >= lastTotal;
+  next.onclick = () => { state.offset += state.limit; run(); scrollTo(0, 0); };
+  p.append(prev, next);
+}
+$("#box").addEventListener("input", e => {
+  state.q = e.target.value; state.offset = 0;
+  clearTimeout(timer); timer = setTimeout(run, 120);
+});
+$("#box").addEventListener("keydown", e => {
+  const v = e.target.value.trim();
+  if (e.key === "Enter" && v) {
+    const neg = v.startsWith("-");
+    const t = v.replace(/^-+\s*/, "").trim();
+    if (t) { const k = neg ? "exc" : "inc"; if (!state[k].includes(t)) state[k].push(t); }
+    e.target.value = ""; state.q = ""; state.offset = 0; renderChips(); run();
+  } else if (e.key === "Backspace" && !e.target.value) {
+    if (state.exc.length) state.exc.pop(); else state.inc.pop();
+    state.offset = 0; renderChips(); run();
+  }
+});
+// ---------- libraries / indexing ----------
+let statusTimer = null, browsePath = "";
+const fmtTime = t => t ? new Date(t * 1000).toLocaleString() : "never";
+async function api(url, opts) {
+  const r = await fetch(url, opts); const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || r.statusText); return d;
+}
+async function refreshStatus() {
+  let st; try { st = await api("/api/status"); } catch (e) { return; }
+  const queued = st.libraries.reduce((a, l) => a + l.queued + l.processing, 0);
+  $("#sub").textContent = st.books ? st.books.toLocaleString() + " books · " + st.recipes.toLocaleString() + " recipes — search every cookbook at once."
+                                   : "Search every cookbook at once.";
+  const b = $("#banner");
+  if (queued || st.scanning) {
+    b.style.display = "block";
+    b.textContent = "Indexing " + queued + " book" + (queued === 1 ? "" : "s") +
+      (st.active.length ? " — " + st.active.map(a => a.title.slice(0, 40) + (a.stage === "ocr" ? " (OCR " + a.i + "/" + a.n + ")" : "")).join("; ") : "") +
+      " · click for details";
+  } else b.style.display = "none";
+  if ($("#libdlg").open) renderLibs(st);
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(refreshStatus, (queued || st.scanning || $("#libdlg").open) ? 3000 : 30000);
+  return st;
+}
+function renderLibs(st) {
+  const el = $("#libstate"); el.innerHTML = "";
+  if (!st.libraries.length) el.innerHTML = '<div class="empty">No directories yet. Add one below to build your recipe index.</div>';
+  st.libraries.forEach(l => {
+    const d = document.createElement("div"); d.className = "lib";
+    const busy = l.queued + l.processing;
+    d.innerHTML = '<div class="path">' + esc(l.path) + '<span class="tag">' + (l.kind === "calibre" ? "Calibre" : "folder") + '</span></div>' +
+      '<div class="stats">' + l.ok + " indexed · " + l.recipes.toLocaleString() + " recipes" + (busy ? " · " + busy + " waiting" : "") +
+      (l.error ? " · " + l.error + " failed" : "") + (l.missing ? " · " + l.missing + " missing" : "") + " · scanned " + fmtTime(l.last_scan) + "</div>" +
+      (l.last_error ? '<div class="err">' + esc(l.last_error) + "</div>" : "") +
+      (l.books && busy ? '<div class="bar2"><div style="width:' + Math.round(100 * (l.books - busy) / l.books) + '%"></div></div>' : "");
+    const row = document.createElement("div"); row.className = "row";
+    const scan = document.createElement("button"); scan.className = "btn"; scan.textContent = l.error ? "Retry failed" : "Scan now";
+    scan.onclick = () => api("/api/scan", { method: "POST", body: JSON.stringify({ retry: l.error > 0 }) }).then(refreshStatus);
+    const rm = document.createElement("button"); rm.className = "btn danger"; rm.textContent = "Remove";
+    rm.onclick = () => confirm("Remove " + l.path + " from the index? Your files are not touched.") &&
+      api("/api/libraries?id=" + l.id, { method: "DELETE" }).then(refreshStatus).catch(e => alert(e.message));
+    row.append(scan, rm); d.appendChild(row); el.appendChild(d);
+  });
+  if (st.active.length) {
+    const h = document.createElement("div"); h.innerHTML = "<h3>Working on</h3>";
+    st.active.forEach(a => { const j = document.createElement("div"); j.className = "job";
+      j.textContent = a.title + " — " + (a.stage === "ocr" ? "OCR page " + a.i + " of " + a.n : a.stage) + " (" + a.secs + "s)"; h.appendChild(j); });
+    el.appendChild(h);
+  }
+  if (st.errors.length) {
+    const h = document.createElement("div"); h.innerHTML = "<h3>Failed books</h3>";
+    st.errors.forEach(x => { const j = document.createElement("div"); j.className = "small"; j.textContent = x.title + ": " + x.error; h.appendChild(j); });
+    el.appendChild(h);
+  }
+  if (st.unattached_books) {
+    const n = document.createElement("div"); n.className = "small"; n.style.marginTop = "10px";
+    n.textContent = st.unattached_books + " previously indexed books are not attached to a directory yet (no PDF links). Add the Calibre library they came from.";
+    el.appendChild(n);
+  }
+}
+async function browseTo(path) {
+  const el = $("#dirs"), cr = $("#crumb");
+  let d; try { d = await api("/api/browse?path=" + encodeURIComponent(path || "")); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; return; }
+  browsePath = d.path; cr.textContent = d.path; el.innerHTML = "";
+  const addBtn = (p, label) => { const b = document.createElement("button"); b.className = "btn primary"; b.textContent = label || "Add";
+    b.onclick = ev => { ev.stopPropagation(); b.disabled = true; api("/api/libraries", { method: "POST", body: JSON.stringify({ path: p }) })
+      .then(() => { refreshStatus(); browseTo(browsePath); }).catch(e => { alert(e.message); b.disabled = false; }); }; return b; };
+  const top = document.createElement("div"); top.className = "dir";
+  top.innerHTML = "<span><b>This directory</b>" + (d.here.calibre ? '<span class="tag">Calibre</span>' : "") + "</span>";
+  if (d.here.added) top.append("added"); else top.appendChild(addBtn(d.path, "Add this directory"));
+  el.appendChild(top);
+  if (d.parent) { const up = document.createElement("div"); up.className = "dir"; up.textContent = "↑ ..."; up.onclick = () => browseTo(d.parent); el.appendChild(up); }
+  d.dirs.forEach(x => { const r = document.createElement("div"); r.className = "dir";
+    r.innerHTML = "<span>📁 " + esc(x.name) + (x.calibre ? '<span class="tag">Calibre</span>' : "") + (x.files ? " <small>" + x.files + " books</small>" : "") + "</span>";
+    if (x.added) r.append("added"); else if (x.calibre || x.files) r.appendChild(addBtn(x.path));
+    r.onclick = () => browseTo(x.path); el.appendChild(r); });
+  if (!d.dirs.length) { const e = document.createElement("div"); e.className = "small"; e.style.padding = "8px 10px"; e.textContent = "No sub-directories."; el.appendChild(e); }
+}
+function openLibs() { $("#libdlg").showModal(); browseTo(browsePath); refreshStatus(); }
+$("#libbtn").onclick = openLibs;
+$("#banner").onclick = openLibs;
+$("#libclose").onclick = () => $("#libdlg").close();
+refreshStatus().then(st => { if (st && !st.libraries.length && !st.books) openLibs(); });
+
+(function init() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  state.q = h.get("q") || "";
+  state.ib = (h.get("ib") || "").split(",").filter(Boolean).map(Number);
+  state.xb = (h.get("xb") || "").split(",").filter(Boolean).map(Number);
+  state.inc = (h.get("inc") || "").split(",").filter(Boolean);
+  state.exc = (h.get("exc") || "").split(",").filter(Boolean);
+  $("#box").value = state.q; renderChips(); run();
+  fetch("/api/search?q=a&limit=1").then(() => {}).catch(() => {});
+})();
+</script>
+</body>
+</html>

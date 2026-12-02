@@ -1,0 +1,29 @@
+# This repo is application code only. Never commit anyone's cookbooks or the index built from them
+# (recipes.db contains recipe text from copyrighted books).
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+ocr_cache/
+tmp/
+vocab.txt
+data/
+Cookbooks/
+*.epub
+*.pdf
+*.mobi
+*.azw*
+*.jsonl
+*.csv
+*.log
+
+# python / tooling
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.env
+.vscode/
+.idea/
+.claude/

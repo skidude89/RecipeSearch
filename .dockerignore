@@ -1,0 +1,11 @@
+.git
+.github
+tests
+data
+Cookbooks
+*.db
+*.epub
+*.pdf
+__pycache__
+.pytest_cache
+README.md
