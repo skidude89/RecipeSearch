@@ -103,3 +103,5 @@ Layout: `recipesearch/engine.py` (scanner + ingest queue), `worker.py` (per-book
 ## License
 
 MIT, see [LICENSE](LICENSE). This covers the software only, not any books you index.
+
+The container image is published to `ghcr.io/skidude89/recipesearch` by GitHub Actions on every push to `main`.
