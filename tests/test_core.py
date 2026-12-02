@@ -179,3 +179,97 @@ def test_epub_extracts_and_is_searchable_and_hidden_when_missing(env):
     assert server.search({"q": ["lemon"]})["total"] == 1
     with db.write_lock():
         db.writer().execute("insert into recipes_fts(recipes_fts) values('integrity-check')")   # raises if the index drifted
+
+
+# ---------- printed page <-> PDF page ----------
+from recipesearch import pagemap
+
+
+def test_pagemap_math_single_and_multiple_anchors():
+    a = [(14, 1)]                                   # PDF page 14 is printed page 1
+    assert pagemap.pdf_to_printed(20, a) == 7 and pagemap.printed_to_pdf(7, a) == 20
+    assert pagemap.pdf_to_printed(5, a) is None     # front matter has no arabic number
+    assert pagemap.pdf_to_printed(20, []) is None and pagemap.printed_to_pdf(7, []) is None
+    b = [(14, 1), (200, 150)]                       # numbering jumps (plates inserted): 200 -> 150
+    assert pagemap.pdf_to_printed(199, b) == 186 and pagemap.pdf_to_printed(201, b) == 151
+    assert pagemap.printed_to_pdf(149, b) == 162 and pagemap.printed_to_pdf(151, b) == 201
+
+
+def test_pagemap_resolve_depends_on_source_format():
+    a = [(14, 1)]
+    assert pagemap.resolve("pdf", 20, a) == (7, 20)          # pdf-sourced: stored page IS the pdf page
+    assert pagemap.resolve("epub", "7", a) == (7, 20)        # epub-sourced: stored page is the printed label
+    assert pagemap.resolve("epub", "xii", a) == ("xii", None)
+    assert pagemap.resolve("pdf", 20, []) == (None, 20)      # unmapped pdf book: still linkable, printed unknown
+    assert pagemap.resolve("epub", 7, []) == (7, None)       # unmapped epub: never guess a pdf page
+
+
+def test_pagemap_clean_validates():
+    assert pagemap.clean([[14, 1], [14, 1]]) == [(14, 1)]
+    for bad in ([[0, 1]], [["x", 1]], [[300, 1]], [[5, 1], [5, 2]]):
+        with pytest.raises(ValueError):
+            pagemap.clean(bad, n_pages=100)
+
+
+def make_numbered_pdf(path, n=30, offset=6):
+    import pymupdf
+    d = pymupdf.open()
+    for i in range(n):
+        pg = d.new_page()
+        pg.insert_text((72, 300), f"Body text of PDF page {i + 1}", fontsize=11)
+        if i >= offset:                              # first `offset` pages are cover / front matter: no number
+            pg.insert_text((300, pg.rect.height - 30), str(i + 1 - offset), fontsize=10)
+    d.save(path)
+
+
+def test_pagemap_detect_finds_offset_from_footers(tmp_path):
+    pdf = str(tmp_path / "b.pdf")
+    make_numbered_pdf(pdf, n=60, offset=6)
+    r = pagemap.detect(pdf)
+    assert r["method"] == "page-numbers" and r["pages"] == 60
+    (p, printed), = r["anchors"]
+    assert p - printed == 6
+    blank = str(tmp_path / "blank.pdf")
+    make_numbered_pdf(blank, n=10, offset=99)        # no numbers anywhere
+    assert pagemap.detect(blank)["anchors"] == []
+
+
+def test_search_shows_both_numbers_and_only_pdf_is_linkable(env):
+    lib = env / "books" / "lib"
+    make_calibre(str(lib), [(1, "Epub Book", "A", {"EPUB": 10, "PDF": 10}), (2, "Pdf Book", "B", {"PDF": 10})])
+    make_numbered_pdf(str(lib / "A" / "Epub Book (1)" / "Epub Book.pdf"), n=40, offset=6)
+    make_numbered_pdf(str(lib / "B" / "Pdf Book (2)" / "Pdf Book.pdf"), n=40, offset=6)
+    db.init()
+    e = Engine()
+    lib_id = e.add_library(str(lib))["id"]
+    e.scan_library(dict(db.reader().execute("select * from libraries where id=?", (lib_id,)).fetchone()))
+    with db.write_lock():
+        c = db.writer()
+        ids = {r["key"]: r["id"] for r in c.execute("select id,key from books")}
+        c.execute("update books set status='ok', format=? where key='1'", ("epub",))
+        c.execute("update books set status='ok', format=? where key='2'", ("pdf",))
+        db.insert_recipe(c, ids["1"], {"title": "Epub Soup", "ingredients": ["1 leek"], "page": "10"})
+        db.insert_recipe(c, ids["2"], {"title": "Pdf Soup", "ingredients": ["1 leek"], "page": 16})
+        c.commit()
+
+    def hit(title):
+        return next(r for r in server.search({"q": ["soup"]})["results"] if r["title"] == title)
+    assert (hit("Epub Soup")["printed_page"], hit("Epub Soup")["pdf_page"]) == ("10", None) or \
+           (hit("Epub Soup")["printed_page"], hit("Epub Soup")["pdf_page"]) == (10, None)   # unmapped: no guessed link
+    assert (hit("Pdf Soup")["printed_page"], hit("Pdf Soup")["pdf_page"]) == (None, 16)
+
+    server.pagemap_save(ids["1"], [[16, 10]])        # PDF p16 = printed p10
+    server.pagemap_save(ids["2"], [[7, 1]])
+    assert (hit("Epub Soup")["printed_page"], hit("Epub Soup")["pdf_page"]) == (10, 16)
+    assert (hit("Pdf Soup")["printed_page"], hit("Pdf Soup")["pdf_page"]) == (10, 16)
+    with pytest.raises(ValueError):
+        server.pagemap_save(ids["1"], [[999, 1]])    # past the end of the file
+    server.pagemap_save(ids["1"], [])                # clearing works
+    assert hit("Epub Soup")["pdf_page"] is None
+    # the mapping survives a re-index (the books row is kept; only recipes are replaced)
+    with db.write_lock():
+        c = db.writer()
+        db.delete_book_recipes(c, ids["2"])
+        db.insert_recipe(c, ids["2"], {"title": "Pdf Soup", "ingredients": ["1 leek"], "page": 16})
+        c.commit()
+    assert hit("Pdf Soup")["printed_page"] == 10

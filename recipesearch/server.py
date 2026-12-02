@@ -11,13 +11,16 @@ Management:
   POST   /api/libraries       {"path": "/books/..."}  add a directory and start indexing it
   DELETE /api/libraries?id=   remove a library and its recipes from the index (files are untouched)
   POST   /api/scan            {"retry": true}  scan now (optionally retrying failed books)
+  GET    /api/pagemap?book=ID           printed-page <-> PDF-page anchors for a book (+ sample recipes)
+  POST   /api/pagemap                   {"book_id", "anchors": [[pdf, printed], ...]}  save (empty list clears)
+  POST   /api/pagemap/detect            {"book_id"}  guess the anchor from the PDF's own page numbers
   GET    /api/health          unauthenticated liveness probe
 """
 import base64, hmac, json, os, re, signal, sys
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-from . import config, db
+from . import config, db, pagemap
 from .engine import Engine, inside, log
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -71,7 +74,7 @@ def search(params):
     total = C.execute(f"select count(*) {base}", args).fetchone()[0]
     rows = C.execute(
         f"select r.id, r.title, r.page, r.yield, r.ingredients_json, b.id as bid, b.title as book, "
-        f"b.author, b.format, b.pdf_rel, b.library_id {base} order by bm25(recipes_fts, 10.0, 3.0, 1.0) limit ? offset ?",
+        f"b.author, b.format, b.pdf_rel, b.library_id, b.page_map {base} order by bm25(recipes_fts, 10.0, 3.0, 1.0) limit ? offset ?",
         args + [limit, offset]).fetchall()
     books = C.execute(
         f"select b.id, b.title, count(*) n from recipes_fts f join recipes r on r.id=f.rowid "
@@ -80,11 +83,14 @@ def search(params):
     results = []
     for r in rows:
         ing = json.loads(r["ingredients_json"])
+        printed, pdf = pagemap.resolve(r["format"], r["page"], pagemap.parse(r["page_map"]))
+        has_pdf = bool(r["pdf_rel"] and r["library_id"])
         results.append({
             "id": r["id"], "title": r["title"], "page": r["page"], "yield": r["yield"],
+            "printed_page": printed, "pdf_page": pdf if has_pdf else None,
             "ingredients": ing[:8], "n_ingredients": len(ing),
             "book_id": r["bid"], "book": r["book"], "author": (r["author"] or "").replace("|", ","),
-            "has_pdf": bool(r["pdf_rel"] and r["library_id"]),
+            "has_pdf": has_pdf,
         })
     return {"total": total, "results": results, "query": match,
             "books": [{"id": b["id"], "title": b["title"], "n": b["n"]} for b in books]}
@@ -107,6 +113,47 @@ def book_pdf(bid):
         return None
     p = os.path.join(r["path"], r["pdf_rel"])
     return p if inside(p, r["path"]) and os.path.isfile(p) else None
+
+
+def _pdf_pages(path):
+    try:
+        import pymupdf
+        with pymupdf.open(path) as d:
+            return len(d)
+    except Exception:
+        return None
+
+
+def pagemap_info(bid):
+    C = db.reader()
+    b = C.execute("select id, title, format, pdf_rel, library_id, page_map from books b where id=?", (bid,)).fetchone()
+    if not b:
+        return None
+    anchors = pagemap.parse(b["page_map"])
+    path = book_pdf(bid)
+    rows = C.execute("select title, page from recipes where book_id=? and page is not null order by random() limit 6",
+                     (bid,)).fetchall()
+    samples = []
+    for r in rows:
+        printed, pdf = pagemap.resolve(b["format"], r["page"], anchors)
+        samples.append({"title": r["title"], "stored": r["page"], "printed_page": printed, "pdf_page": pdf})
+    return {"book_id": b["id"], "title": b["title"], "format": b["format"], "has_pdf": bool(path),
+            "pdf_pages": _pdf_pages(path) if path else None, "anchors": [list(a) for a in anchors],
+            "stored_page_is": "pdf" if b["format"] == "pdf" else "printed", "samples": samples}
+
+
+def pagemap_save(bid, raw_anchors):
+    path = book_pdf(bid)
+    if not path:
+        raise ValueError("this book has no PDF attached, so there is nothing to map to")
+    anchors = pagemap.clean(raw_anchors, _pdf_pages(path))
+    with db.write_lock():
+        c = db.writer()
+        if not c.execute("select 1 from books where id=?", (bid,)).fetchone():
+            raise ValueError("unknown book")
+        c.execute("update books set page_map=? where id=?", (pagemap.dump(anchors), bid))
+        c.commit()
+    return pagemap_info(bid)
 
 
 def browse(path):
@@ -200,6 +247,9 @@ class H(BaseHTTPRequestHandler):
                 self.send_json(r or {"error": "not found"}, 200 if r else 404)
             elif u.path == "/api/status":
                 self.send_json(self.engine.status())
+            elif u.path == "/api/pagemap":
+                info = pagemap_info(int(p.get("book", ["0"])[0]))
+                self.send_json(info or {"error": "not found"}, 200 if info else 404)
             elif u.path == "/api/browse":
                 try:
                     self.send_json(browse(p.get("path", [""])[0]))
@@ -230,6 +280,17 @@ class H(BaseHTTPRequestHandler):
                         self.send_json({"error": "that directory is already added"}, 400)
                     else:
                         raise
+            elif u.path == "/api/pagemap":
+                try:
+                    self.send_json(pagemap_save(int(body.get("book_id", 0)), body.get("anchors") or []))
+                except ValueError as e:
+                    self.send_json({"error": str(e)}, 400)
+            elif u.path == "/api/pagemap/detect":
+                path = book_pdf(int(body.get("book_id", 0)))
+                if not path:
+                    self.send_json({"error": "this book has no PDF attached"}, 400)
+                else:
+                    self.send_json(pagemap.detect(path))
             elif u.path == "/api/fix-titles":
                 try:
                     self.engine.fix_titles(int(body.get("book_id", 0)))

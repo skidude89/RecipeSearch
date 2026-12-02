@@ -108,6 +108,21 @@
   .tag { font-size: .7rem; padding: 1px 7px; border-radius: 999px; background: var(--inc-bg); color: var(--inc); margin-left: 6px; }
   .small { font-size: .82rem; color: var(--muted); }
   .job { font-size: .85rem; padding: 3px 0; }
+  .pg { white-space: nowrap; }
+  .pg .lbl { color: var(--muted); }
+  .pgfix { border: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: .8rem;
+           padding: 0 0 0 4px; text-decoration: underline dotted; }
+  .pgfix:hover { color: var(--accent); }
+  #pgdlg { width: min(560px, 94vw); }
+  .pgrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  .pgrow input { width: 6em; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+                 border-radius: 8px; padding: 5px 8px; font: inherit; }
+  .pgrow .x { margin-left: auto; }
+  .pgsamples td { padding: 2px 10px 2px 0; font-size: .85rem; }
+  .pgsamples th { text-align: left; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding-right: 10px; }
+  .pgsamples a, .pg a { color: var(--accent); font-weight: 600; }
+  .pgmsg { font-size: .85rem; margin: 8px 0; }
+  .pgmsg.err { color: var(--exc); }
 </style>
 </head>
 <body>
@@ -141,6 +156,26 @@
     <div class="small" style="margin-bottom:8px">Pick a Calibre library or any folder of EPUB / PDF files. Large folders are indexed in the background; recipes become searchable as each book finishes.</div>
     <div class="crumb" id="crumb"></div>
     <div id="dirs"></div>
+  </div>
+</dialog>
+<dialog id="pgdlg">
+  <div class="dhead"><h2>Page numbers</h2><button class="btn" id="pgclose">Close</button></div>
+  <div class="dbody">
+    <div id="pgtitle" style="font-weight:600"></div>
+    <div class="small" id="pgexplain" style="margin:4px 0 10px"></div>
+    <div id="pganchors"></div>
+    <div class="pgrow">
+      <button class="btn" id="pgadd">+ Add a page pair</button>
+      <button class="btn" id="pgdetect">Auto-detect</button>
+      <a class="btn" id="pgopen" target="_blank" rel="noopener" style="text-decoration:none">Open PDF</a>
+    </div>
+    <div class="pgmsg" id="pgmsg"></div>
+    <h3>Preview (sample recipes in this book)</h3>
+    <table class="pgsamples" id="pgsamples"></table>
+    <div class="pgrow" style="margin-top:14px">
+      <button class="btn primary" id="pgsave">Save</button>
+      <button class="btn danger" id="pgclear">Clear mapping</button>
+    </div>
   </div>
 </dialog>
 <script>
@@ -228,19 +263,31 @@ function renderFacets(books) {
     f.appendChild(el);
   });
 }
+// Book page = the number printed on the page (plain text). PDF page = position in the electronic file (the only link).
+function pageHtml(r) {
+  const printed = r.printed_page, pdf = r.pdf_page;
+  const bookPg = printed != null ? '<span class="pg"><span class="lbl">Book p.</span> ' + esc(String(printed)) + "</span>" : "";
+  const fix = r.has_pdf ? '<button class="pgfix" title="Set how printed page numbers line up with the PDF">fix</button>' : "";
+  if (pdf != null)
+    return " \u00b7 " + (bookPg ? bookPg + " \u00b7 " : "") + '<span class="pg"><span class="lbl">PDF p.</span> <a target="_blank" rel="noopener" href="/file?book=' +
+      r.book_id + "#page=" + pdf + '">' + pdf + "</a></span>" + fix;
+  if (r.has_pdf)   // printed page known but not mapped to the PDF yet: link the book itself, not a guessed page
+    return (bookPg ? " \u00b7 " + bookPg : "") + ' \u00b7 <a target="_blank" rel="noopener" href="/file?book=' + r.book_id + '">Open PDF</a>' +
+      ' <span class="lbl">(PDF page unknown)</span>' + fix;
+  return bookPg ? " \u00b7 " + bookPg : "";
+}
 function renderResults(rs) {
   const el = $("#results");
   if (!rs.length) { el.innerHTML = '<div class="empty">No recipes match.</div>'; return; }
   el.innerHTML = "";
   rs.forEach(r => {
     const c = document.createElement("div"); c.className = "card";
-    const link = r.has_pdf
-      ? ' · <a target="_blank" rel="noopener" href="/file?book=' + r.book_id + (r.page ? "#page=" + encodeURIComponent(r.page) : "") + '">Open' + (r.page ? " p." + esc(String(r.page)) : " book") + '</a>'
-      : (r.page ? " · p." + esc(String(r.page)) : "");
+    const pg = pageHtml(r);
     c.innerHTML = "<h3>" + hl(r.title) + "</h3>" +
-      '<div class="meta">' + esc(r.book) + (r.author ? " — " + esc(r.author) : "") + link +
+      '<div class="meta">' + esc(r.book) + (r.author ? " — " + esc(r.author) : "") + pg +
       (r.yield ? " · " + esc(r.yield) : "") + "</div>" +
       '<ul class="ings">' + r.ingredients.map(i => "<li>" + hl(i) + "</li>").join("") + "</ul>";
+    c.querySelectorAll(".pgfix").forEach(b => b.onclick = () => openPageMap(r.book_id));
     if (llmOn) {
       const fx = document.createElement("button"); fx.className = "more";
       fx.textContent = "Fix titles in this book";
@@ -317,6 +364,71 @@ $("#box").addEventListener("keydown", e => {
     state.offset = 0; renderChips(); run();
   }
 });
+// ---------- page-number mapping ----------
+const pgs = { id: 0, info: null };
+const pgmsg = (t, err) => { const m = $("#pgmsg"); m.textContent = t || ""; m.className = "pgmsg" + (err ? " err" : ""); };
+function pgRead() {
+  return [...document.querySelectorAll("#pganchors .pgrow")].map(r => {
+    const [a, b] = r.querySelectorAll("input"); return [parseInt(a.value, 10), parseInt(b.value, 10)];
+  }).filter(p => p[0] > 0 && p[1] > 0);
+}
+function pgRow(pdf, printed) {
+  const d = document.createElement("div"); d.className = "pgrow";
+  d.innerHTML = 'PDF page <input type="number" min="1" value="' + (pdf || "") + '"> is printed page <input type="number" min="1" value="' + (printed || "") + '">' +
+    '<button class="btn x" title="remove">\u00d7</button>';
+  d.querySelector("button").onclick = () => { d.remove(); pgPreview(); };
+  d.querySelectorAll("input").forEach(i => i.oninput = pgPreview);
+  $("#pganchors").appendChild(d);
+}
+// Same arithmetic as the server (recipesearch/pagemap.py), so the preview updates as you type.
+function pgPreview() {
+  const info = pgs.info; if (!info) return;
+  const an = pgRead().sort((x, y) => x[0] - y[0]);
+  const toPrinted = p => { if (p == null || !an.length) return null; const a = an.filter(x => x[0] <= p); const b = a.length ? a[a.length - 1] : an[0]; const n = b[1] + p - b[0]; return n >= 1 ? n : null; };
+  const toPdf = n => { if (n == null || !an.length) return null; const s = [...an].sort((x, y) => x[1] - y[1]); const a = s.filter(x => x[1] <= n); const b = a.length ? a[a.length - 1] : s[0]; const m = b[0] + n - b[1]; return m >= 1 ? m : null; };
+  const isPdf = info.stored_page_is === "pdf";
+  const rows = info.samples.map(x => {
+    // server sends what it resolved with the SAVED map; recover the stored page from whichever side is authoritative
+    const stored = isPdf ? x.pdf_page : x.stored;
+    const num = /^\d+$/.test(String(stored)) ? +stored : null;
+    const printed = isPdf ? toPrinted(num) : (stored == null ? null : stored);
+    const pdf = isPdf ? num : toPdf(num);
+    return "<tr><td>" + esc(x.title) + "</td><td>" + (printed == null ? "\u2014" : esc(String(printed))) + "</td><td>" +
+      (pdf == null ? "\u2014" : '<a target="_blank" rel="noopener" href="/file?book=' + info.book_id + "#page=" + pdf + '">' + pdf + "</a>") + "</td></tr>";
+  });
+  $("#pgsamples").innerHTML = "<tr><th>Recipe</th><th>Book p.</th><th>PDF p.</th></tr>" + (rows.join("") || '<tr><td class="small" colspan="3">No recipes with page numbers.</td></tr>');
+  $("#pgopen").href = "/file?book=" + info.book_id + "#page=" + (an.length ? an[0][0] : 1);
+}
+async function openPageMap(bookId) {
+  pgs.id = bookId; pgmsg("");
+  try { pgs.info = await api("/api/pagemap?book=" + bookId); } catch (e) { alert(e.message); return; }
+  const i = pgs.info;
+  $("#pgtitle").textContent = i.title + (i.pdf_pages ? " (" + i.pdf_pages + " PDF pages)" : "");
+  $("#pgexplain").textContent = "Open the PDF, find a page that shows a printed number, then enter that PDF page and the number printed on it. " +
+    "Add another pair if the numbering restarts later in the book. Only the PDF page is a link.";
+  $("#pganchors").innerHTML = "";
+  (i.anchors.length ? i.anchors : [[null, null]]).forEach(a => pgRow(a[0], a[1]));
+  pgPreview();
+  $("#pgdlg").showModal();
+}
+$("#pgadd").onclick = () => pgRow();
+$("#pgclose").onclick = () => $("#pgdlg").close();
+$("#pgdetect").onclick = async () => {
+  const b = $("#pgdetect"); b.disabled = true; pgmsg("Looking at the page numbers printed in the PDF\u2026");
+  try {
+    const d = await api("/api/pagemap/detect", { method: "POST", body: JSON.stringify({ book_id: pgs.id }) });
+    if (!d.anchors.length) { pgmsg("Couldn't find a reliable pattern (scanned pages or no printed numbers). Enter a pair by hand.", true); return; }
+    $("#pganchors").innerHTML = ""; d.anchors.forEach(a => pgRow(a[0], a[1])); pgPreview();
+    pgmsg("Found: PDF page " + d.anchors[0][0] + " = printed page " + d.anchors[0][1] + " (" + d.method.replace(/-/g, " ") + ", " + Math.round(d.confidence * 100) + "% of sampled pages agree). Check the preview, then Save.");
+  } catch (e) { pgmsg(e.message, true); } finally { b.disabled = false; }
+};
+async function pgSave(anchors) {
+  try { await api("/api/pagemap", { method: "POST", body: JSON.stringify({ book_id: pgs.id, anchors }) }); }
+  catch (e) { pgmsg(e.message, true); return; }
+  $("#pgdlg").close(); run();
+}
+$("#pgsave").onclick = () => pgSave(pgRead());
+$("#pgclear").onclick = () => confirm("Remove the page mapping for this book?") && pgSave([]);
 // ---------- libraries / indexing ----------
 let statusTimer = null, browsePath = "";
 const fmtTime = t => t ? new Date(t * 1000).toLocaleString() : "never";

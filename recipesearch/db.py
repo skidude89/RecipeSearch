@@ -25,7 +25,7 @@ create virtual table if not exists recipes_fts using fts5(
 
 BOOK_COLS = {          # added to books if missing
     "library_id": "integer", "key": "text", "rel_path": "text", "pdf_rel": "text", "sig": "text",
-    "status": "text", "error": "text", "text_source": "text", "ingested_at": "real",
+    "status": "text", "error": "text", "text_source": "text", "ingested_at": "real", "page_map": "text",
 }
 RECIPE_COLS = {"src": "text", "tq": "real"}
 
