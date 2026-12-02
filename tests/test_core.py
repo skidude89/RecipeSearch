@@ -342,3 +342,20 @@ def test_spot_fix_locates_pages_for_epub_books_via_engine(env):
     assert e.page_results[ids["1"]] == {"found": 1, "total": 1}
     hit = server.search({"q": ["lemon"]})["results"][0]
     assert hit["pdf_page"] == 4 and hit["format"] == "epub"
+
+
+def test_wrapped_yield_heading_keeps_the_real_title():
+    """'Title | Makes 10' wrapping onto a lowercase 'cornets' line must not turn 'cornets' into the title."""
+    from recipesearch import extract
+    B = extract.Block
+    blocks = [B("h", "Cornets of Smoked Salmon Moscovite | Makes 10", 5), B("h", "cornets", 5),
+              B("p", "Smoked salmon is always a wonderful way to start the party, and serving it as a creamy filling "
+                     "in savoury cornets makes finger food a real talking point.", 5),
+              B("h", "Ingredients", 5),
+              B("p", "250g (9oz) smoked salmon", 5), B("p", "50ml (2fl oz) double cream", 5),
+              B("p", "40g (1oz) grated fresh horseradish", 5), B("p", "1 small lemon, juiced", 5),
+              B("p", "Mix the salmon with the cream and horseradish until smooth, then season with lemon juice and pipe "
+                     "into the cooled cornets just before serving.", 5)]
+    recs = extract.find_recipes(blocks)
+    assert [r["title"] for r in recs] == ["Cornets of Smoked Salmon Moscovite"]
+    assert recs[0]["yield"] == "Makes 10 cornets"

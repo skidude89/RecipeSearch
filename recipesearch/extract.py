@@ -318,6 +318,19 @@ def headnote_title(blocks, a, lo, ing):
     return t
 
 
+def _wrapped_yield(blocks, i):
+    """True when blocks[i] is the tail of a heading that wrapped: the line above is 'Title | Makes 10' and this
+    short lowercase line ('cornets') just finishes the yield."""
+    b = blocks[i]
+    if i == 0 or b.kind != "h" or not b.text[:1].islower() or len(b.text.split()) > 3:
+        return False
+    p = blocks[i - 1]
+    if p.kind != "h" or p.page != b.page or " | " not in p.text:
+        return False
+    title, tail = p.text.split(" | ", 1)
+    return bool(YIELD_RE.search(tail)) and len(tail) < 40 and looks_like_title(type(p)("h", title, p.page))
+
+
 def find_recipes(blocks):
     n = len(blocks)
     heads = [b.text for b in blocks if b.kind == "h" and b.text[:1].isalpha()]
@@ -353,7 +366,7 @@ def find_recipes(blocks):
                    for t in range(a - 1, max(runs[k - 1][1] if k else -1, a - 12), -1)) for k, (a, z) in enumerate(runs))
     CAPS_STAT[:] = [near, len(runs)]
     CAPS_BOOK[0] = len(runs) >= 15 and near >= 0.2 * len(runs) and len(low) >= 0.5 * max(1, len(heads))
-    recipes = []
+    recipes, wrapped = [], set()
     for k, (a, z) in enumerate(runs):
         prev_end = runs[k - 1][1] if k else -1
         title_i = None
@@ -380,6 +393,9 @@ def find_recipes(blocks):
             title_i = headnote_title(blocks, a, max(prev_end, a - 30), ing)
             if title_i is not None and recipes and sum(len(blocks[x].text) for x in range(prev_end + 1, title_i)) < 40:
                 title_i = None       # would cut the previous recipe's method short
+        if title_i is not None and _wrapped_yield(blocks, title_i):
+            wrapped.add(title_i - 1)          # "Title | Makes 10" / "cornets": the real title is the line above
+            title_i -= 1
         strong = title_i is not None and blocks[title_i].kind == "h"
         # quantity tables (Modernist Cuisine): most "ingredient" lines are bare quantities like "800g" / "2%"
         texts = [blocks[x].text for x in range(a, z + 1) if ing[x]]
@@ -412,6 +428,10 @@ def find_recipes(blocks):
         if SUBTITLE_RE.match(title) and ti > 0 and blocks[ti - 1].kind == "h"                 and looks_like_title(blocks[ti - 1]) and ing[ti - 1] is False:
             title, lo = blocks[ti - 1].text + " " + title, ti - 1
         hi = ti + 1
+        wrap_yield = None
+        if ti in wrapped and hi < a:
+            wrap_yield = blocks[ti].text.split(" | ", 1)[1] + " " + blocks[hi].text
+            hi += 1
         while hi < a and blocks[hi].kind == "h" and (SUBTITLE_RE.match(blocks[hi].text) or
                                                       blocks[hi - 1].text.endswith(("&", ",")))                 and len(blocks[hi].text) < 80:
             title += " " + blocks[hi].text
@@ -431,7 +451,7 @@ def find_recipes(blocks):
         if len(mtext) < 20:       # ingredient-ish list with no instructions: equipment, pantry...
             continue
         head = [b.text for b in blocks[hi:a]]
-        yld = next((h for h in head if YIELD_RE.search(h) and len(h) < 80), None)
+        yld = wrap_yield or next((h for h in head if YIELD_RE.search(h) and len(h) < 80), None)
         rec = {
             "title": clean_title(title if not re.match(r"(w/|with )\S", title) or not out
                                  else out[-1]["title"].split(" w/")[0].split(" with ")[0] + " " + title),
