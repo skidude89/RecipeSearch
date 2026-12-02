@@ -105,7 +105,10 @@ then `docker compose up -d`. Change it back to `:latest` to follow new versions 
 ## 8. Optional: Ollama (LLM title repair)
 
 Without Ollama everything works; this only recovers recipe titles the extractor lost (mostly OCR'd PDFs). It runs
-once per book, when the book is first indexed. It does nothing for books already in the index.
+automatically once per book, when the book is first indexed. To redo it for a book you've already indexed (say you
+spot bad titles), click **Fix titles in this book** on any of its search results. That re-runs the repair for that book
+and replaces the titles it added before. The button only appears when `OLLAMA_URL` is set, and it needs a book that was
+indexed by RecipeSearch itself: books adopted from an old `recipes.db` have to be re-indexed first.
 
 **1. Run Ollama.** Install the `ollama` container from Unraid Community Apps (or run it any other way). It listens on
 port `11434`. A GPU is optional; the title prompts are tiny, so CPU is fine, just slower.
