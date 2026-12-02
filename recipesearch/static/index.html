@@ -4,27 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Recipe Index</title>
+<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
   :root {
-    --bg: #faf8f5; --card: #ffffff; --ink: #1f1b16; --muted: #75695c; --line: #e6dfd5;
-    --accent: #b4491f; --accent-ink: #ffffff; --inc: #2f6b3a; --inc-bg: #e3f1e5;
-    --exc: #9b2c2c; --exc-bg: #f8e1e0; --mark: #ffe9a8;
+    --bg: #eaf6f8; --card: #fafdfe; --ink: #003135; --muted: #3f6469; --line: #c4e3e8; --rule: #964734; --soft: #e2f2f5;
+    --accent: #024950; --accent-ink: #ffffff; --pop: #0fa4af; --inc: #024950; --inc-bg: #d3edf1;
+    --exc: #964734; --exc-bg: #f5e3dd; --mark: #fbe7a1; --shadow: 0 1px 2px rgba(0,49,53,.07), 0 2px 8px rgba(0,49,53,.06);
   }
+  :root[data-theme=light] { color-scheme: light; }
   @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #17140f; --card: #211d17; --ink: #f1ebe2; --muted: #a49886; --line: #342e25;
-      --accent: #e0703f; --accent-ink: #1a0e07; --inc: #8fd49b; --inc-bg: #1f3524;
-      --exc: #f19a96; --exc-bg: #3d2020; --mark: #5a4a14;
+    :root:not([data-theme=light]) {
+      --bg: #011d20; --card: #003135; --ink: #e3f4f6; --muted: #8fbfc5; --line: #0b5057; --rule: #964734; --soft: #024046;
+      --accent: #0fa4af; --accent-ink: #00262a; --pop: #0fa4af; --inc: #8fdde4; --inc-bg: #024950;
+      --exc: #f2a692; --exc-bg: #4a2219; --mark: #6a5a12; --shadow: none; color-scheme: dark;
     }
+  }
+  :root[data-theme=dark] {
+      --bg: #011d20; --card: #003135; --ink: #e3f4f6; --muted: #8fbfc5; --line: #0b5057; --rule: #964734; --soft: #024046;
+      --accent: #0fa4af; --accent-ink: #00262a; --pop: #0fa4af; --inc: #8fdde4; --inc-bg: #024950;
+      --exc: #f2a692; --exc-bg: #4a2219; --mark: #6a5a12; --shadow: none; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding: 20px 16px 8px; max-width: 1100px; margin: 0 auto; }
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 16px 8px; max-width: 1200px; margin: 0 auto; }
   h1 { margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -.01em; }
   .sub { color: var(--muted); font-size: .9rem; margin-bottom: 14px; }
   .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--card);
-         border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+         border: 1px solid var(--rule); border-radius: 12px; padding: 8px 10px; }
   .bar:focus-within { border-color: var(--accent); }
   .bar input { flex: 1 1 200px; min-width: 120px; border: 0; outline: 0; background: transparent;
                color: var(--ink); font: inherit; padding: 6px 4px; }
@@ -36,8 +43,8 @@
                  width: 22px; height: 22px; border-radius: 50%; line-height: 1; }
   .chip button:hover { background: rgba(0,0,0,.12); }
   .hint { color: var(--muted); font-size: .8rem; margin: 6px 4px 0; }
-  main { max-width: 1100px; margin: 0 auto; padding: 8px 16px 60px; display: grid;
-         grid-template-columns: 230px 1fr; gap: 20px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 8px 16px 60px; display: grid;
+         grid-template-columns: clamp(180px, 24vw, 270px) minmax(0, 1fr); gap: clamp(14px, 2.5vw, 28px); }
   aside h2 { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
              margin: 14px 0 6px; }
   .facet { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left;
@@ -52,52 +59,72 @@
   .facet.on span:last-child { color: inherit; }
   aside { position: sticky; top: 8px; align-self: start; max-height: calc(100vh - 16px); overflow-y: auto; }
   .count { color: var(--muted); font-size: .88rem; margin: 6px 0 10px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
-          margin-bottom: 10px; }
-  .card h3 { margin: 0; font-size: 1.05rem; line-height: 1.25; }
-  .meta { color: var(--muted); font-size: .85rem; margin: 2px 0 6px; }
-  .meta a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 14px; padding: 16px 18px;
+          margin-bottom: 14px; box-shadow: var(--shadow); }
+  .card h3 { margin: 0; font-size: 1.15rem; line-height: 1.3; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: .88rem;
+          margin: 4px 0 0; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+  .meta .book { color: var(--ink); font-weight: 600; }
+  .meta .refs { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .meta .pg { background: var(--soft); border-radius: 999px; padding: 1px 10px; }
+  .meta a { color: var(--accent); text-decoration: none; font-weight: 700; }
   .meta a:hover { text-decoration: underline; }
-  .desc { margin: 0 0 6px; font-size: .88rem; color: var(--muted); line-height: 1.35; cursor: pointer;
-          display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .meta a.pg { color: var(--accent); border: 1px solid transparent; cursor: pointer; }
+  .meta a.pg:hover, .meta a.pg:focus-visible { border-color: var(--rule); text-decoration: none; background: var(--card); }
+  .meta a.pg b { font-weight: 700; }
+  .sec { margin-top: 12px; }
+  .sec h4 { margin: 0 0 6px; font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; color: var(--accent);
+            display: flex; align-items: center; gap: 8px; }
+  .sec h4 .n { color: var(--muted); font-weight: 500; letter-spacing: 0; text-transform: none; font-size: .8rem; }
+  .desc { margin: 0; font-size: .93rem; color: var(--ink); line-height: 1.5; cursor: pointer;
+          display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .desc.open { display: block; }
-  .ings { margin: 4px 0 0; padding: 0; list-style: none; font-size: .88rem; columns: 2; column-gap: 24px; }
-  .ings li { break-inside: avoid; padding: 1px 0; }
+  .ings { margin: 0; padding: 0; list-style: none; font-size: .93rem; column-width: 16rem; column-gap: 28px; }
+  .ings li { break-inside: avoid; padding: 3px 0 3px 14px; position: relative; }
+  .ings li::before { content: ""; position: absolute; left: 2px; top: .8em; width: 5px; height: 5px; border-radius: 50%;
+                     background: var(--pop); }
   mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
-  .more { margin-top: 6px; border: 0; background: transparent; color: var(--accent); cursor: pointer;
-          font: inherit; font-size: .85rem; padding: 0; }
-  .comp { font-size: .82rem; color: var(--muted); margin-top: 6px; }
+  .more { margin-left: auto; border: 0; background: transparent; color: var(--accent); cursor: pointer;
+          font: inherit; font-size: .8rem; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 0 2px;
+          text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule); }
+  .more:hover { text-decoration-color: var(--accent); }
+  .more:disabled { opacity: .5; cursor: default; }
+  .comp { font-size: .85rem; color: var(--muted); margin-top: 8px; }
   .empty { color: var(--muted); padding: 30px 0; text-align: center; }
   .pager { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
-  .pager button { background: var(--card); color: var(--ink); border: 1px solid var(--line);
+  .pager button { background: var(--card); color: var(--ink); border: 1px solid var(--rule);
                   border-radius: 8px; padding: 6px 14px; cursor: pointer; font: inherit; }
   .pager button:disabled { opacity: .4; cursor: default; }
   @media (max-width: 760px) {
     main { grid-template-columns: 1fr; }
     aside { order: 2; }
-    .ings { columns: 1; }
+    header { padding-top: 16px; }
+    .tools { top: 16px; }
+    .card { padding: 14px; }
   }
+  @media (max-width: 420px) { h1 { font-size: 1.2rem; } .card h3 { font-size: 1.05rem; } }
 
   header { position: relative; }
-  .linkbtn { position: absolute; right: 16px; top: 20px; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+  .tools { position: absolute; right: 16px; top: 20px; display: flex; gap: 8px; }
+  .linkbtn { background: var(--card); color: var(--ink); border: 1px solid var(--rule);
              border-radius: 8px; padding: 5px 12px; font: inherit; font-size: .85rem; cursor: pointer; }
   .linkbtn:hover { border-color: var(--accent); }
   .banner { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--inc-bg); color: var(--inc);
             font-size: .85rem; display: none; cursor: pointer; }
-  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink);
+  dialog { border: 1px solid var(--rule); border-radius: 14px; background: var(--bg); color: var(--ink);
            width: min(760px, 94vw); max-height: 88vh; padding: 0; }
   dialog::backdrop { background: rgba(0,0,0,.5); }
-  .dhead { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .dhead { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--rule); }
   .dhead h2 { margin: 0; font-size: 1.1rem; }
   .dbody { padding: 14px 18px 20px; overflow-y: auto; max-height: calc(88vh - 60px); }
   .dbody h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 8px; }
-  .btn { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px;
+  .btn { background: var(--card); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px; padding: 5px 12px;
          font: inherit; font-size: .85rem; cursor: pointer; }
   .btn:hover { border-color: var(--accent); }
   .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .btn.danger:hover { border-color: var(--exc); color: var(--exc); }
   .btn:disabled { opacity: .45; cursor: default; }
-  .lib { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; }
+  .lib { background: var(--card); border: 1px solid var(--rule); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; }
   .lib .path { font-weight: 600; word-break: break-all; }
   .lib .stats { color: var(--muted); font-size: .85rem; margin-top: 2px; }
   .lib .err { color: var(--exc); font-size: .85rem; margin-top: 4px; }
@@ -117,8 +144,12 @@
            padding: 0 0 0 4px; text-decoration: underline dotted; }
   .pgfix:hover { color: var(--accent); }
   #pgdlg { width: min(560px, 94vw); }
+  #cfgdlg { width: min(380px, 94vw); }
+  .opt { display: flex; align-items: center; gap: 10px; padding: 8px 4px; cursor: pointer; }
+  .opt input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; }
+  .opt small { color: var(--muted); display: block; }
   .pgrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
-  .pgrow input { width: 6em; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+  .pgrow input { width: 6em; background: var(--card); color: var(--ink); border: 1px solid var(--rule);
                  border-radius: 8px; padding: 5px 8px; font: inherit; }
   .pgrow .x { margin-left: auto; }
   .pgsamples td { padding: 2px 10px 2px 0; font-size: .85rem; }
@@ -132,18 +163,18 @@
             background: transparent; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0; }
   .wrench:hover, .wrench[aria-expanded="true"] { background: var(--line); color: var(--accent); }
   .wmenu { position: absolute; top: 38px; right: 8px; z-index: 5; min-width: 220px; background: var(--card);
-           border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.25); padding: 4px; display: none; }
+           border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.25); padding: 4px; display: none; }
   .wmenu.open { display: block; }
   .wmenu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink);
                   font: inherit; font-size: .88rem; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
   .wmenu button:hover:not(:disabled) { background: var(--line); }
   .wmenu button:disabled { opacity: .45; cursor: default; }
-  footer { max-width: 1100px; margin: 0 auto; padding: 0 16px 24px; text-align: center; color: var(--muted); font-size: .78rem; }
+  footer { max-width: 1200px; margin: 0 auto; padding: 0 16px 24px; text-align: center; color: var(--muted); font-size: .78rem; }
 </style>
 </head>
 <body>
 <header>
-  <button class="linkbtn" id="libbtn">Libraries</button>
+  <div class="tools"><button class="linkbtn" id="cfgbtn" title="Settings" aria-label="Settings">&#9881;</button><button class="linkbtn" id="libbtn">Libraries</button></div>
   <h1>Recipe Index</h1>
   <div class="sub" id="sub">Search every cookbook at once.</div>
   <div class="bar" id="bar">
@@ -173,6 +204,15 @@
     <div class="small" style="margin-bottom:8px">Pick a Calibre library or any folder of EPUB / PDF files. Large folders are indexed in the background; recipes become searchable as each book finishes.</div>
     <div class="crumb" id="crumb"></div>
     <div id="dirs"></div>
+  </div>
+</dialog>
+<dialog id="cfgdlg">
+  <div class="dhead"><h2>Settings</h2><button class="btn" id="cfgclose">Close</button></div>
+  <div class="dbody">
+    <h3 style="margin-top:0">Appearance</h3>
+    <label class="opt"><input type="radio" name="theme" value="system"><span>System<small>Follow your device's light/dark setting</small></span></label>
+    <label class="opt"><input type="radio" name="theme" value="light"><span>Light</span></label>
+    <label class="opt"><input type="radio" name="theme" value="dark"><span>Dark</span></label>
   </div>
 </dialog>
 <dialog id="pgdlg">
@@ -286,8 +326,8 @@ function pageHtml(r) {
   const bookPg = printed != null ? '<span class="pg"><span class="lbl">Book p.</span> ' + esc(String(printed)) + "</span>" : "";
   const fix = "";
   if (pdf != null)
-    return " \u00b7 " + (bookPg ? bookPg + " \u00b7 " : "") + '<span class="pg"><span class="lbl">PDF p.</span> <a target="_blank" rel="noopener" href="/file?book=' +
-      r.book_id + "#page=" + pdf + '">' + pdf + "</a></span>" + fix;
+    return " \u00b7 " + (bookPg ? bookPg + " \u00b7 " : "") + '<a class="pg" target="_blank" rel="noopener" title="Open the PDF at page ' + pdf + '" href="/file?book=' +
+      r.book_id + "#page=" + pdf + '"><span class="lbl">PDF p.</span> <b>' + pdf + "</b></a>" + fix;
   if (r.has_pdf)   // printed page known but not mapped to the PDF yet: link the book itself, not a guessed page
     return (bookPg ? " \u00b7 " + bookPg : "") + ' \u00b7 <a target="_blank" rel="noopener" href="/file?book=' + r.book_id + '">Open PDF</a>' +
       ' <span class="lbl">(PDF page unknown)</span>' + fix;
@@ -300,11 +340,13 @@ function renderResults(rs) {
   rs.forEach(r => {
     const c = document.createElement("div"); c.className = "card";
     const pg = pageHtml(r);
+    const ingHtml = list => list.map(i => "<li>" + hl(i) + "</li>").join("");
+    const refs = pg.replace(/^ · /, "");
     c.innerHTML = "<h3>" + hl(r.title) + "</h3>" +
-      '<div class="meta">' + esc(r.book) + (r.author ? " — " + esc(r.author) : "") + pg +
-      (r.yield ? " · " + esc(r.yield) : "") + "</div>" +
-      (r.description ? '<p class="desc" title="Click to expand">' + esc(r.description) + "</p>" : "") +
-      '<ul class="ings">' + r.ingredients.map(i => "<li>" + hl(i) + "</li>").join("") + "</ul>";
+      '<div class="meta"><span class="book">' + esc(r.book) + "</span>" + (r.author ? "<span>" + esc(r.author) + "</span>" : "") +
+      (r.yield ? "<span>Yield: " + esc(r.yield) + "</span>" : "") + (refs ? '<span class="refs">' + refs + "</span>" : "") + "</div>" +
+      '<div class="sec"><h4>Ingredients <span class="n">' + r.n_ingredients + '</span></h4><ul class="ings">' + ingHtml(r.ingredients) + "</ul></div>" +
+      (r.description ? '<div class="sec"><h4>Description</h4><p class="desc" title="Click to expand">' + esc(r.description) + "</p></div>" : "");
     const dp = c.querySelector(".desc");
     if (dp) dp.onclick = () => dp.classList.toggle("open");
     const items = [];
@@ -331,17 +373,27 @@ function renderResults(rs) {
     }
     if (r.n_ingredients > r.ingredients.length) {
       const b = document.createElement("button"); b.className = "more";
-      b.textContent = "Show all " + r.n_ingredients + " ingredients";
-      b.onclick = () => fetch("/api/recipe?id=" + r.id).then(x => x.json()).then(d => {
-        c.querySelector(".ings").innerHTML = d.ingredients.map(i => "<li>" + hl(i) + "</li>").join("");
-        if (d.components && d.components.length) {
-          const k = document.createElement("div"); k.className = "comp";
-          k.textContent = "Uses recipes in this book: " + d.components.join(", ");
-          c.appendChild(k);
+      const ul = c.querySelector(".ings"), short = ul.innerHTML;
+      const label = "▾ Show all " + r.n_ingredients;
+      let full = null, comp = null, open = false;
+      b.textContent = label; b.title = "Show or hide the full ingredient list"; b.setAttribute("aria-expanded", "false");
+      const apply = () => {
+        ul.innerHTML = open ? full.html : short;
+        if (comp) comp.hidden = !open;
+        b.textContent = open ? "▴ Show fewer" : label; b.setAttribute("aria-expanded", String(open));
+      };
+      b.onclick = async () => {
+        if (!full) {
+          b.disabled = true;
+          try { const d = await (await fetch("/api/recipe?id=" + r.id)).json(); full = { html: ingHtml(d.ingredients) };
+            if (d.components && d.components.length) { comp = document.createElement("div"); comp.className = "comp";
+              comp.textContent = "Uses recipes in this book: " + d.components.join(", "); ul.parentNode.appendChild(comp); }
+          } catch (e) { b.disabled = false; return; }
+          b.disabled = false;
         }
-        b.remove();
-      });
-      c.appendChild(b);
+        open = !open; apply();
+      };
+      c.querySelector(".sec h4").appendChild(b);
     }
     el.appendChild(c);
   });
@@ -586,6 +638,13 @@ async function browseTo(path) {
 }
 function openLibs() { $("#libdlg").showModal(); browseTo(browsePath); refreshStatus(); }
 $("#libbtn").onclick = openLibs;
+function curTheme() { try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark" ? t : "system"; } catch (e) { return "system"; } }
+$("#cfgbtn").onclick = () => { document.querySelectorAll("input[name=theme]").forEach(r => r.checked = r.value === curTheme()); $("#cfgdlg").showModal(); };
+$("#cfgclose").onclick = () => $("#cfgdlg").close();
+document.querySelectorAll("input[name=theme]").forEach(r => r.onchange = () => {
+  try { r.value === "system" ? localStorage.removeItem("theme") : localStorage.setItem("theme", r.value); } catch (e) {}
+  if (r.value === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = r.value;
+});
 $("#banner").onclick = openLibs;
 $("#libclose").onclick = () => $("#libdlg").close();
 refreshStatus().then(st => { if (st && !st.libraries.length && !st.books) openLibs(); });
