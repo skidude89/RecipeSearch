@@ -21,7 +21,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 from . import config, db, pagemap
-from .engine import Engine, inside, log
+from .engine import Engine, NeedsReindex, inside, log
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORD = re.compile(r"[^\W_]+", re.U)
@@ -293,8 +293,10 @@ class H(BaseHTTPRequestHandler):
                     self.send_json(pagemap.detect(path))
             elif u.path == "/api/fix-titles":
                 try:
-                    self.engine.fix_titles(int(body.get("book_id", 0)))
-                    self.send_json({"ok": True}, 202)
+                    mode = self.engine.fix_titles(int(body.get("book_id", 0)), bool(body.get("reindex")))
+                    self.send_json({"ok": True, "mode": mode}, 202)
+                except NeedsReindex as e:
+                    self.send_json({"error": str(e), "needs_reindex": True}, 409)
                 except ValueError as e:
                     self.send_json({"error": str(e)}, 400)
             elif u.path == "/api/scan":

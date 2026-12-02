@@ -32,6 +32,10 @@ def inside(path, root):
         return False
 
 
+class NeedsReindex(ValueError):
+    pass
+
+
 class Engine:
     def __init__(self):
         self.stop = threading.Event()
@@ -76,17 +80,31 @@ class Engine:
         self.scan_requested = True
         self.wake.set()
 
-    def fix_titles(self, book_id):
-        """Re-run the LLM title repair for one book in the background. Raises ValueError if it cannot start."""
+    def fix_titles(self, book_id, reindex=False):
+        """Re-run the LLM title repair for one book in the background.
+        Returns "titles" (repair started) or "reindex" (book queued for a full re-index, which repairs titles at the end).
+        Raises NeedsReindex when the book has no saved untitled lists and reindex was not confirmed, ValueError otherwise."""
         if not llm.enabled():
             raise ValueError("title repair is off: set OLLAMA_URL")
         c = db.reader()
-        row = c.execute("select title, status from books where id=?", (book_id,)).fetchone()
+        row = c.execute("select title, status, library_id, rel_path from books where id=?", (book_id,)).fetchone()
         if not row:
             raise ValueError("no such book")
         if not c.execute("select 1 from orphans where book_id=? limit 1", (book_id,)).fetchone():
-            raise ValueError("nothing to repair: no untitled ingredient lists were saved for this book "
-                             "(books adopted from an old recipes.db need a re-index first)")
+            if not row["library_id"] or not row["rel_path"]:
+                raise ValueError("this book's library isn't attached, so it can't be re-indexed (add its directory first)")
+            if not reindex:
+                raise NeedsReindex("no untitled ingredient lists were saved for this book (it came from an old recipes.db)")
+            with self.lock:
+                if book_id in self.submitted or book_id in self.active:
+                    raise ValueError("this book is already being processed")
+            with db.write_lock():
+                w = db.writer()
+                w.execute("update books set status='queued', error=null where id=?", (book_id,))
+                w.commit()
+            log(f"re-index queued for [{book_id}] {row['title'][:60]} (title fix)")
+            self.wake.set()
+            return "reindex"
         with self.lock:
             if book_id in self.submitted or book_id in self.active:
                 raise ValueError("this book is already being processed")
@@ -107,6 +125,7 @@ class Engine:
                     self.submitted.discard(book_id)
                     self.active.pop(book_id, None)
         threading.Thread(target=job, name="titlefix", daemon=True).start()
+        return "titles"
 
     # ---------- libraries ----------
     def add_library(self, path):
