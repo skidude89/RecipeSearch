@@ -42,6 +42,7 @@ class Engine:
         self.submitted = set()                # book ids handed to the pool
         self.active = {}                      # book id -> progress info
         self.procs = {}
+        self.fix_results = {}                 # book id -> outcome of the last manual title fix
         self.pool = ThreadPoolExecutor(config.WORKERS, thread_name_prefix="ingest")
         self.vocab_lock = threading.Lock()
 
@@ -74,6 +75,38 @@ class Engine:
                 c.commit()
         self.scan_requested = True
         self.wake.set()
+
+    def fix_titles(self, book_id):
+        """Re-run the LLM title repair for one book in the background. Raises ValueError if it cannot start."""
+        if not llm.enabled():
+            raise ValueError("title repair is off: set OLLAMA_URL")
+        c = db.reader()
+        row = c.execute("select title, status from books where id=?", (book_id,)).fetchone()
+        if not row:
+            raise ValueError("no such book")
+        if not c.execute("select 1 from orphans where book_id=? limit 1", (book_id,)).fetchone():
+            raise ValueError("nothing to repair: no untitled ingredient lists were saved for this book "
+                             "(books adopted from an old recipes.db need a re-index first)")
+        with self.lock:
+            if book_id in self.submitted or book_id in self.active:
+                raise ValueError("this book is already being processed")
+            self.submitted.add(book_id)
+            self.active[book_id] = {"stage": "titles", "i": 0, "n": 0, "t0": time.time(), "title": row["title"]}
+
+        def job():
+            try:
+                n = llm.repair_book(book_id, log, redo=True)
+                self.fix_results[book_id] = ({"error": "Ollama is unreachable"} if n is None else {"added": n})
+                if n is not None:
+                    log(f"title fix [{book_id}] {row['title'][:60]}: {n} recipes from llm")
+            except Exception as e:
+                log(f"title fix [{book_id}] failed: {e}")
+                self.fix_results[book_id] = {"error": f"{type(e).__name__}: {e}"}
+            finally:
+                with self.lock:
+                    self.submitted.discard(book_id)
+                    self.active.pop(book_id, None)
+        threading.Thread(target=job, name="titlefix", daemon=True).start()
 
     # ---------- libraries ----------
     def add_library(self, path):
@@ -354,5 +387,6 @@ class Engine:
         unattached = c.execute("select count(*) from books where library_id is null").fetchone()[0]
         return {"libraries": libs, "active": active, "errors": errors, "scanning": self.scanning,
                 "books": tot["b"], "recipes": tot["r"], "unattached_books": unattached,
+                "fix_results": {str(k): v for k, v in self.fix_results.items()},
                 "workers": config.WORKERS, "ocr": config.OCR, "llm": llm.enabled(),
                 "scan_interval": config.SCAN_INTERVAL, "books_dir": config.BOOKS_DIR}

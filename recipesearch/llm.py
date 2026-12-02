@@ -85,10 +85,17 @@ def repair(o):
     return t, "ok"
 
 
-def repair_book(book_id, log=print):
-    """Run the title pass for one book and add accepted titles as recipes. Returns the number added."""
+def repair_book(book_id, log=print, redo=False):
+    """Run the title pass for one book and add accepted titles as recipes. Returns the number added, or None when
+    Ollama is unreachable. redo=True forgets earlier answers and replaces the previously added llm recipes
+    (they are only removed once the new pass has actually run)."""
     extract.STRICT[0] = False
     extract.VOCAB_PATH[0] = config.vocab_path()
+    if redo:
+        with db.write_lock():
+            w = db.writer()
+            w.execute("delete from llm_res where orphan_id in (select id from orphans where book_id=?)", (book_id,))
+            w.commit()
     c = db.reader()
     todo = c.execute("select * from orphans where book_id=? and id not in (select orphan_id from llm_res)",
                      (book_id,)).fetchall()
@@ -97,18 +104,24 @@ def repair_book(book_id, log=print):
             title, status = repair(o)
         except Unavailable as e:
             log(f"title repair skipped, Ollama unreachable at {config.OLLAMA_URL}: {e}")
-            return 0
+            return None
         with db.write_lock():
             w = db.writer()
             w.execute("insert or replace into llm_res values(?,?,?)", (o["id"], title, status))
             w.commit()
-    return apply_book(book_id)
+    return apply_book(book_id, replace=redo)
 
 
-def apply_book(book_id):
+def apply_book(book_id, replace=False):
     vocab = extract.vocab()
     with db.write_lock():
         c = db.writer()
+        if replace:
+            for row in c.execute("select id,title,ingredients_text,headnote from recipes where book_id=? and src='llm'",
+                                 (book_id,)).fetchall():
+                c.execute("insert into recipes_fts(recipes_fts,rowid,title,ingredients,headnote) values('delete',?,?,?,?)",
+                          (row["id"], row["title"], row["ingredients_text"], row["headnote"] or ""))
+            c.execute("delete from recipes where book_id=? and src='llm'", (book_id,))
         rows = c.execute("select o.*, r.title as t from orphans o join llm_res r on r.orphan_id=o.id "
                          "where o.book_id=? and r.status='ok'", (book_id,)).fetchall()
         local = collections.Counter()

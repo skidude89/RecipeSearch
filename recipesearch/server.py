@@ -230,6 +230,12 @@ class H(BaseHTTPRequestHandler):
                         self.send_json({"error": "that directory is already added"}, 400)
                     else:
                         raise
+            elif u.path == "/api/fix-titles":
+                try:
+                    self.engine.fix_titles(int(body.get("book_id", 0)))
+                    self.send_json({"ok": True}, 202)
+                except ValueError as e:
+                    self.send_json({"error": str(e)}, 400)
             elif u.path == "/api/scan":
                 self.engine.request_scan(bool(body.get("retry")))
                 self.send_json({"ok": True})
