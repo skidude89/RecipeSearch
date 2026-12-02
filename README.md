@@ -99,3 +99,7 @@ docker build -t recipesearch .
 
 Layout: `recipesearch/engine.py` (scanner + ingest queue), `worker.py` (per-book extraction subprocess),
 `extract.py` (EPUB/PDF recipe detection), `ocr.py`, `llm.py`, `server.py` (HTTP API), `static/index.html` (UI).
+
+## License
+
+MIT, see [LICENSE](LICENSE). This covers the software only, not any books you index.
