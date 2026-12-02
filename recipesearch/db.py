@@ -25,7 +25,7 @@ create virtual table if not exists recipes_fts using fts5(
 
 BOOK_COLS = {          # added to books if missing
     "library_id": "integer", "key": "text", "rel_path": "text", "pdf_rel": "text", "sig": "text",
-    "status": "text", "error": "text", "text_source": "text", "ingested_at": "real", "page_map": "text",
+    "status": "text", "error": "text", "text_source": "text", "ingested_at": "real", "page_map": "text", "checks_v": "integer",
 }
 RECIPE_COLS = {"src": "text", "tq": "real", "pdf_page": "integer"}
 
@@ -66,6 +66,10 @@ def init():
     c.execute("create index if not exists idx_orphans_book on orphans(book_id)")
     c.execute("create index if not exists idx_books_lib on books(library_id, key)")
     c.execute("create table if not exists llm_res(orphan_id integer primary key, title, status)")
+    # recipes whose extracted title looks wrong (merged with text, cut off, ...) + surroundings for the LLM check
+    c.execute("create table if not exists title_checks(recipe_id integer primary key, book_id, title0, why, raw,"
+              " context_json, new_title, status)")
+    c.execute("create index if not exists idx_checks_book on title_checks(book_id)")
     c.commit()
     c.close()
     return legacy
@@ -111,6 +115,7 @@ def delete_book_recipes(c, book_id):
         c.execute("insert into recipes_fts(recipes_fts,rowid,title,ingredients) values('delete',?,?,?)",
                   (row["id"], row["title"], row["ingredients_text"]))
     c.execute("delete from recipes where book_id=?", (book_id,))
+    c.execute("delete from title_checks where book_id=?", (book_id,))
     c.execute("delete from llm_res where orphan_id in (select id from orphans where book_id=?)", (book_id,))
     c.execute("delete from orphans where book_id=?", (book_id,))
 

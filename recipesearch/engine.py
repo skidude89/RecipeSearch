@@ -90,14 +90,18 @@ class Engine:
         if not llm.enabled():
             raise ValueError("title repair is off: set OLLAMA_URL")
         c = db.reader()
-        row = c.execute("select title, status, library_id, rel_path from books where id=?", (book_id,)).fetchone()
+        row = c.execute("select title, status, library_id, rel_path, checks_v from books where id=?", (book_id,)).fetchone()
         if not row:
             raise ValueError("no such book")
-        if not c.execute("select 1 from orphans where book_id=? limit 1", (book_id,)).fetchone():
+        has_data = c.execute("select 1 from orphans where book_id=? union all select 1 from title_checks where book_id=? limit 1",
+                             (book_id, book_id)).fetchone()
+        if row["checks_v"] and not has_data:
+            raise ValueError("nothing to fix: no untitled ingredient lists or suspicious titles were found in this book")
+        if not row["checks_v"]:
             if not row["library_id"] or not row["rel_path"]:
                 raise ValueError("this book's library isn't attached, so it can't be re-indexed (add its directory first)")
             if not reindex:
-                raise NeedsReindex("no untitled ingredient lists were saved for this book (it came from an old recipes.db)")
+                raise NeedsReindex("this book was indexed before suspicious titles were tracked, so there is nothing saved to check")
             with self.lock:
                 if book_id in self.submitted or book_id in self.active:
                     raise ValueError("this book is already being processed")
@@ -116,10 +120,12 @@ class Engine:
 
         def job():
             try:
-                n = llm.repair_book(book_id, log, redo=True)
-                self.fix_results[book_id] = ({"error": "Ollama is unreachable"} if n is None else {"added": n})
-                if n is not None:
-                    log(f"title fix [{book_id}] {row['title'][:60]}: {n} recipes from llm")
+                out = llm.repair_book(book_id, log, redo=True)
+                self.fix_results[book_id] = ({"error": "Ollama is unreachable"} if out is None
+                                             else {"added": out.added, "fixed": out.fixed, "checked": out.checked})
+                if out is not None:
+                    log(f"title fix [{book_id}] {row['title'][:60]}: {out.fixed} titles corrected "
+                        f"(of {out.checked} checked), {out.added} recipes added")
             except Exception as e:
                 log(f"title fix [{book_id}] failed: {e}")
                 self.fix_results[book_id] = {"error": f"{type(e).__name__}: {e}"}
@@ -383,12 +389,12 @@ class Engine:
                 except OSError:
                     pass
             self._apply(row, sig, res)
-            added = 0
-            if llm.enabled() and res["n_orphans"]:
+            out = None
+            if llm.enabled() and (res["n_orphans"] or any(r.get("ctx") for r in res["recipes"])):
                 info["stage"] = "titles"
-                added = llm.repair_book(book_id, log)
+                out = llm.repair_book(book_id, log)
             log(f"indexed [{book_id}] {row['title'][:60]}: {len(res['recipes'])} recipes"
-                + (f" +{added} llm" if added else "") + f" ({res['text_source']}, {res['secs']:.0f}s)")
+                + (f" +{out.added} llm, {out.fixed} titles fixed" if out and (out.added or out.fixed) else "") + f" ({res['text_source']}, {res['secs']:.0f}s)")
         except Exception as e:
             if not self.stop.is_set():
                 log(f"book {book_id} failed: {e}")
@@ -425,9 +431,14 @@ class Engine:
                           (row["id"], o["page"], json.dumps(o["before"], ensure_ascii=False),
                            json.dumps(o["ingredients"], ensure_ascii=False), json.dumps(o["after"], ensure_ascii=False)))
             for r in recs:
-                db.insert_recipe(c, row["id"], r)
+                rid = db.insert_recipe(c, row["id"], r)
+                x = r.get("ctx")
+                if x:
+                    c.execute("insert into title_checks(recipe_id,book_id,title0,why,raw,context_json) values(?,?,?,?,?,?)",
+                              (rid, row["id"], r["title"], x["why"], x["raw"], json.dumps(x, ensure_ascii=False)))
             c.execute("update books set title=coalesce(nullif(?,''),title), author=coalesce(nullif(?,''),author),"
-                      " n_recipes=?, avg_ing=?, flag=?, secs=?, status='ok', error=null, text_source=?, ingested_at=?, sig=? where id=?",
+                      " n_recipes=?, avg_ing=?, flag=?, secs=?, status='ok', error=null, text_source=?, ingested_at=?, sig=?,"
+                      " checks_v=1 where id=?",
                       (res.get("title"), res.get("author"), n, round(avg, 1), flag, round(res["secs"], 1),
                        res["text_source"], time.time(), sig, row["id"]))
             c.commit()

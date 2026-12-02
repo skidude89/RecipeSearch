@@ -460,7 +460,8 @@ async function fixTitles(bookId, name, btn) {
       if (st.active.some(a => a.id === bookId)) continue;
       const out = (st.fix_results || {})[bookId] || {};
       if (out.error) throw new Error(out.error);
-      alert("Done: " + (out.added || 0) + " recipes from repaired titles in \"" + name + "\".");
+      alert('Done with "' + name + '": ' + (out.fixed || 0) + " titles corrected (" + (out.checked || 0) + " suspicious ones checked)" +
+            (out.added ? ", " + out.added + " recipes added from untitled ingredient lists" : "") + ".");
       break;
     }
     reset(); run();

@@ -318,6 +318,31 @@ def headnote_title(blocks, a, lo, ing):
     return t
 
 
+DANGLING = {"and", "or", "of", "with", "the", "a", "an", "in", "to", "for", "on", "at", "by", "from", "plus", "&"}
+
+
+def suspect_title(t):
+    """Why a chosen title looks wrong, or None. Used to send a recipe's surroundings to the LLM title check.
+    Deliberately about *shape* (merged with body text, cut off, yield or page number glued on), not about
+    vocabulary or case, so books with unusual title styles are not flagged wholesale."""
+    w = t.split()
+    if not w:
+        return "empty"
+    if len(w) > 9 or len(t) > 70:
+        return "long"
+    if w[-1].lower() in DANGLING:
+        return "cut-off"
+    if re.search(r"(serves|makes|yields?|servings?)\W*\d", t, re.I):
+        return "yield-glued"
+    if re.search(r"[,;:]$", t) or re.search(r"\s\d{1,4}(\s*[–—-]\s*\d{1,4})?$", t):
+        return "trailing-junk"
+    if re.search(r"[a-z][.!?] [A-Z]", t):
+        return "sentence"
+    if t[0].islower() and not ALLOW_LOWER[0]:
+        return "lowercase"
+    return None
+
+
 def _wrapped_yield(blocks, i):
     """True when blocks[i] is the tail of a heading that wrapped: the line above is 'Title | Makes 10' and this
     short lowercase line ('cornets') just finishes the yield."""
@@ -436,6 +461,7 @@ def find_recipes(blocks):
                                                       blocks[hi - 1].text.endswith(("&", ",")))                 and len(blocks[hi].text) < 80:
             title += " " + blocks[hi].text
             hi += 1
+        ctx_before = [b.text[:160] for b in blocks[max(0, lo - 10):lo]]
         method, m = [], z + 1
         while m < limit and len(method) < 60:
             if blocks[m].kind == "h" and not SKIP_TITLE_RE.match(blocks[m].text):
@@ -461,6 +487,11 @@ def find_recipes(blocks):
             "ingredients": [b.text for b in blocks[a:z + 1] if len(b.text) < 220],
             "method": mtext,
         }
+        why = suspect_title(rec["title"]) or suspect_title(blocks[ti].text.split(" | ")[0])
+        if why:
+            rec["ctx"] = {"why": why, "raw": blocks[ti].text[:200], "before": ctx_before,
+                          "between": [b.text[:160] for b in blocks[hi:a]][:4],
+                          "after": [b.text[:160] for b in blocks[z + 1:z + 3]]}
         if COMPONENT_RE.match(rec["title"]):
             chained = out and out[-1].get("_z") is not None and 0 <= ti - out[-1]["_z"] <= 25                 and out[-1].get("_parent")
             if chained:                       # another component of the same multi-part recipe

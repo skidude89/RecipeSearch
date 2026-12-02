@@ -359,3 +359,54 @@ def test_wrapped_yield_heading_keeps_the_real_title():
     recs = extract.find_recipes(blocks)
     assert [r["title"] for r in recs] == ["Cornets of Smoked Salmon Moscovite"]
     assert recs[0]["yield"] == "Makes 10 cornets"
+
+
+def test_suspect_title_flags_shapes_not_styles():
+    from recipesearch import extract
+    for bad in ["AN INTOXICATING VARIATION ON A FAMILIAR PAIRING. Use ripe cantaloupe or",
+                "IMPERFECT FRUIT WITH VINEGARED HONEY AND", "Fabes con almejas SERVES 4-6", "Edible Rose Bush 306-11",
+                "Roast the potatoes. Then add the thyme"]:
+        assert extract.suspect_title(bad), bad
+    for good in ["Cornets of Smoked Salmon Moscovite", "Mayonnaise", "SALSA ROJA", "Crème Brûlée with Raspberries",
+                 "Pasta all'Amatriciana"]:
+        assert not extract.suspect_title(good), good
+
+
+def test_title_check_replaces_suspect_titles_and_keeps_good_ones(env, monkeypatch):
+    from recipesearch import extract, llm
+    db.init()
+    long_title = "HELADO DE FRESA with a single dessert and lots of little spoons. Any good-quality"
+    recs = [{"title": long_title, "page": 3, "ingredients": ["200g strawberries", "100g sugar", "1 lemon"],
+             "method": "Blend and freeze until firm.",
+             "ctx": {"why": "long", "raw": long_title, "before": ["Postres"], "between": [], "after": []}},
+            {"title": "Fabes con almejas SERVES 4", "page": 4, "ingredients": ["1 onion", "2 cloves garlic", "400g beans"],
+             "method": "Soak the beans overnight, then cook.",
+             "ctx": {"why": "yield-glued", "raw": "Fabes con almejas SERVES 4", "before": [], "between": [], "after": []}},
+            {"title": "AN INTOXICATING VARIATION ON A FAMILIAR PAIRING. Use ripe cantaloupe or", "page": 5,
+             "ingredients": ["1 cantaloupe", "mint", "lime"], "method": "Slice and serve cold.",
+             "ctx": {"why": "long", "raw": "AN INTOXICATING VARIATION ON A FAMILIAR PAIRING. Use ripe cantaloupe or",
+                     "before": ["Melon and Mint Salad"], "between": [], "after": []}}]
+    with db.write_lock():
+        c = db.writer()
+        c.execute("insert into books(id,title,format,status) values(1,'T','pdf','ok')")
+        for r in recs:
+            rid = db.insert_recipe(c, 1, r)
+            c.execute("insert into title_checks(recipe_id,book_id,title0,why,raw,context_json) values(?,?,?,?,?,?)",
+                      (rid, 1, r["title"], r["ctx"]["why"], r["ctx"]["raw"], json.dumps(r["ctx"])))
+        c.commit()
+    answers = iter(['{"title": "HELADO DE FRESA"}', '{"title": "Fabes con almejas"}',
+                    '{"title": "A Totally Invented Name"}'])         # third is not on the page: rejected
+    monkeypatch.setattr(llm, "ask", lambda prompt: next(answers))
+    out = llm.repair_book(1, log=lambda *a: None, redo=True)
+    assert (out.fixed, out.checked) == (2, 3)
+    titles = [r["title"] for r in db.reader().execute("select title from recipes order by id")]
+    assert titles[0] == "HELADO DE FRESA" and titles[1] == "Fabes con almejas"
+    assert titles[2].startswith("AN INTOXICATING")                     # rejected answer leaves the original
+    hit = db.reader().execute("select count(*) from recipes_fts where recipes_fts match 'helado'").fetchone()[0]
+    assert hit == 1                                                    # search index follows the new title
+    # redoing is idempotent and can undo an earlier change
+    answers2 = iter(['{"title": null}', '{"title": "Fabes con almejas"}', '{"title": null}'])
+    monkeypatch.setattr(llm, "ask", lambda prompt: next(answers2))
+    out = llm.repair_book(1, log=lambda *a: None, redo=True)
+    assert out.fixed == 1
+    assert db.reader().execute("select title from recipes where id=1").fetchone()[0].startswith("HELADO DE FRESA with")

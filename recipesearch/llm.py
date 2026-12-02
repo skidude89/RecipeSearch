@@ -5,6 +5,7 @@ the ingredient list (it may not invent one); anything it cannot find there is re
 extra recipes (src='llm').  Runs per book, right after that book is extracted.
 """
 import collections, json, re, urllib.request
+from typing import NamedTuple
 from . import config, db, extract, quality
 
 PROMPT = """You are repairing a cookbook index. Below is text from a book, in reading order, that appears just BEFORE an ingredient list, then the ingredient list, then the text after it.
@@ -26,6 +27,36 @@ INGREDIENTS:
 AFTER:
 {after}
 """
+
+
+CHECK_PROMPT = """You are repairing a cookbook index. The extractor picked CURRENT as the title of a recipe, but it looks wrong: it may be a headnote sentence, a title merged with the start of the method, a title cut off, or a title with a yield or page number stuck on.
+Below are the lines BEFORE it, then CURRENT, then the lines that follow it, then the start of the ingredients.
+
+Rules:
+- Reply with the recipe's real title, copied EXACTLY, either a line from BEFORE or the leading part of CURRENT (for example CURRENT with the text that follows the title cut off). Do not invent, translate or rewrite.
+- A title is a short dish/drink name, usually Title Case or ALL CAPS, sometimes with a subtitle line ("with ..."). Headnote sentences, serving info, section labels and method steps are NOT titles.
+- If CURRENT is already the correct title, reply with it unchanged. If you cannot find the real title, reply null.
+
+Reply with JSON only: {{"title": "<exact text or null>"}}
+
+BEFORE:
+{before}
+
+CURRENT:
+{cur}
+
+AFTER CURRENT:
+{between}
+
+INGREDIENTS:
+{ing}
+"""
+
+
+class Result(NamedTuple):
+    added: int = 0       # recipes created from untitled ingredient lists
+    fixed: int = 0       # existing titles corrected
+    checked: int = 0     # suspicious titles examined
 
 
 class Unavailable(Exception):
@@ -85,6 +116,36 @@ def repair(o):
     return t, "ok"
 
 
+def check(o):
+    """Ask the model about one suspicious title. Returns (new_title or None, status)."""
+    ctx = json.loads(o["context_json"])
+    before = ctx.get("before", [])[-10:]
+    cur = o["raw"] or o["title0"]
+    ing = json.loads(o["ing_json"] or "[]")[:5]
+    lines = lambda xs, none: "\n".join(f"- {x}" for x in xs) or none
+    p = CHECK_PROMPT.format(before=lines(before, "(nothing)"), cur=cur,
+                            between=lines(ctx.get("between", []), "(nothing)"), ing=lines(ing, "(none)"))
+    try:
+        t = json.loads(ask(p)).get("title")
+    except Unavailable:
+        raise
+    except Exception as e:
+        return None, f"err:{type(e).__name__}"
+    if not t or not isinstance(t, str) or t.strip().lower() == "null":
+        return None, "null"
+    t = extract.clean_title(t.strip())
+    if len(norm(t)) < 3:
+        return None, "null"
+    pool = [cur] + before
+    if not any(norm(t) in norm(b) for b in pool):
+        return None, "not-in-context"
+    if norm(t) == norm(o["title0"]):
+        return None, "keep"
+    if extract.suspect_title(t) or not plausible(t):
+        return None, "implausible"
+    return t, "ok"
+
+
 def repair_book(book_id, log=print, redo=False):
     """Run the title pass for one book and add accepted titles as recipes. Returns the number added, or None when
     Ollama is unreachable. redo=True forgets earlier answers and replaces the previously added llm recipes
@@ -95,6 +156,7 @@ def repair_book(book_id, log=print, redo=False):
         with db.write_lock():
             w = db.writer()
             w.execute("delete from llm_res where orphan_id in (select id from orphans where book_id=?)", (book_id,))
+            w.execute("update title_checks set new_title=null, status=null where book_id=?", (book_id,))
             w.commit()
     c = db.reader()
     todo = c.execute("select * from orphans where book_id=? and id not in (select orphan_id from llm_res)",
@@ -109,7 +171,42 @@ def repair_book(book_id, log=print, redo=False):
             w = db.writer()
             w.execute("insert or replace into llm_res values(?,?,?)", (o["id"], title, status))
             w.commit()
-    return apply_book(book_id, replace=redo)
+    checks = c.execute("select t.*, r.ingredients_json as ing_json from title_checks t join recipes r on r.id=t.recipe_id "
+                       "where t.book_id=? and t.status is null", (book_id,)).fetchall()
+    for o in checks:
+        try:
+            title, status = check(o)
+        except Unavailable as e:
+            log(f"title check skipped, Ollama unreachable at {config.OLLAMA_URL}: {e}")
+            return None
+        with db.write_lock():
+            w = db.writer()
+            w.execute("update title_checks set new_title=?, status=? where recipe_id=?", (title, status, o["recipe_id"]))
+            w.commit()
+    added = apply_book(book_id, replace=redo)
+    total = c.execute("select count(*) from title_checks where book_id=?", (book_id,)).fetchone()[0]
+    return Result(added, apply_checks(book_id), total)
+
+
+def apply_checks(book_id):
+    """Write the accepted title for every checked recipe (the original again when the model kept or rejected).
+    Returns how many titles now differ from what the extractor chose."""
+    fixed = 0
+    with db.write_lock():
+        c = db.writer()
+        rows = c.execute("select t.recipe_id, t.title0, t.new_title, t.status, r.title as cur, r.ingredients_text as ing "
+                         "from title_checks t join recipes r on r.id=t.recipe_id where t.book_id=? and t.status is not null",
+                         (book_id,)).fetchall()
+        for o in rows:
+            want = o["new_title"] if o["status"] == "ok" and o["new_title"] else o["title0"]
+            if want != o["cur"]:
+                c.execute("insert into recipes_fts(recipes_fts,rowid,title,ingredients) values('delete',?,?,?)",
+                          (o["recipe_id"], o["cur"], o["ing"]))
+                c.execute("update recipes set title=? where id=?", (want, o["recipe_id"]))
+                c.execute("insert into recipes_fts(rowid,title,ingredients) values(?,?,?)", (o["recipe_id"], want, o["ing"]))
+            fixed += want != o["title0"]
+        c.commit()
+    return fixed
 
 
 def apply_book(book_id, replace=False):
