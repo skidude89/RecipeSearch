@@ -47,6 +47,7 @@ class Engine:
         self.active = {}                      # book id -> progress info
         self.procs = {}
         self.fix_results = {}                 # book id -> outcome of the last manual title fix
+        self.page_results = {}                # book id -> outcome of the last "find PDF pages" run
         self.pool = ThreadPoolExecutor(config.WORKERS, thread_name_prefix="ingest")
         self.vocab_lock = threading.Lock()
 
@@ -126,6 +127,52 @@ class Engine:
                     self.active.pop(book_id, None)
         threading.Thread(target=job, name="titlefix", daemon=True).start()
         return "titles"
+
+    def locate_pages(self, book_id):
+        """Find each recipe's PDF page by searching the PDF's text (no LLM). Runs in the background."""
+        c = db.reader()
+        row = c.execute("select b.title, b.format, b.pdf_rel, l.path from books b left join libraries l on l.id=b.library_id "
+                        "where b.id=?", (book_id,)).fetchone()
+        if not row:
+            raise ValueError("no such book")
+        if row["format"] == "pdf":
+            raise ValueError("this book was indexed from its PDF, so its pages already are PDF pages")
+        if not row["pdf_rel"] or not row["path"]:
+            raise ValueError("this book has no PDF attached to search")
+        full = os.path.join(row["path"], row["pdf_rel"])
+        if not inside(full, row["path"]) or not os.path.isfile(full):
+            raise ValueError("the PDF file is missing")
+        with self.lock:
+            if book_id in self.submitted or book_id in self.active:
+                raise ValueError("this book is already being processed")
+            self.submitted.add(book_id)
+            info = self.active[book_id] = {"stage": "pages", "i": 0, "n": 0, "t0": time.time(), "title": row["title"]}
+
+        def prog(stage, i=0, n=0):
+            info.update(stage=stage, i=i, n=n)
+
+        def job():
+            try:
+                from . import pagemap
+                recs = [dict(r) for r in db.reader().execute("select id, title, ingredients_json from recipes where book_id=?", (book_id,))]
+                for r in recs:
+                    r["ingredients"] = json.loads(r["ingredients_json"])
+                found = pagemap.locate(full, recs, prog)
+                with db.write_lock():
+                    w = db.writer()
+                    w.execute("update recipes set pdf_page=null where book_id=?", (book_id,))
+                    w.executemany("update recipes set pdf_page=? where id=?", [(pg, recs[i]["id"]) for i, pg in found.items()])
+                    w.commit()
+                self.page_results[book_id] = {"found": len(found), "total": len(recs)}
+                log(f"page lookup [{book_id}] {row['title'][:60]}: {len(found)}/{len(recs)} recipes located")
+            except Exception as e:
+                log(f"page lookup [{book_id}] failed: {e}")
+                self.page_results[book_id] = {"error": f"{type(e).__name__}: {e}"}
+            finally:
+                with self.lock:
+                    self.submitted.discard(book_id)
+                    self.active.pop(book_id, None)
+        threading.Thread(target=job, name="pagefind", daemon=True).start()
 
     # ---------- libraries ----------
     def add_library(self, path):
@@ -307,7 +354,8 @@ class Engine:
             jf, out = (os.path.join(config.tmp_dir(), f"{job_id}.{x}") for x in ("job.json", "out.json"))
             with open(jf, "w", encoding="utf-8") as fh:
                 json.dump({"path": full, "fmt": row["format"], "out": out, "vocab_path": config.vocab_path(),
-                           "ocr": config.OCR, "ocr_lang": config.OCR_LANG, "read_meta": row["lib_kind"] == "folder",
+                           "ocr": config.OCR, "ocr_lang": config.OCR_LANG,
+                           "pdf_path": (os.path.join(row["lib_path"], row["pdf_rel"]) if row["format"] == "epub" and row["pdf_rel"] else None), "read_meta": row["lib_kind"] == "folder",
                            "ocr_cache": os.path.join(config.ocr_dir(), f"{row['id']}-{st.st_size}-{int(st.st_mtime)}.json")}, fh)
             env = dict(os.environ, PYTHONPATH=APP_DIR, PYTHONIOENCODING="utf-8")
             p = subprocess.Popen([sys.executable, "-m", "recipesearch.worker", jf], cwd=APP_DIR, env=env,
@@ -407,5 +455,6 @@ class Engine:
         return {"libraries": libs, "active": active, "errors": errors, "scanning": self.scanning,
                 "books": tot["b"], "recipes": tot["r"], "unattached_books": unattached,
                 "fix_results": {str(k): v for k, v in self.fix_results.items()},
+                "page_results": {str(k): v for k, v in self.page_results.items()},
                 "workers": config.WORKERS, "ocr": config.OCR, "llm": llm.enabled(),
                 "scan_interval": config.SCAN_INTERVAL, "books_dir": config.BOOKS_DIR}

@@ -13,6 +13,7 @@ Management:
   POST   /api/scan            {"retry": true}  scan now (optionally retrying failed books)
   GET    /api/pagemap?book=ID           printed-page <-> PDF-page anchors for a book (+ sample recipes)
   POST   /api/pagemap                   {"book_id", "anchors": [[pdf, printed], ...]}  save (empty list clears)
+  POST   /api/locate-pages              {"book_id"}  find each recipe's PDF page by searching the PDF text (background)
   POST   /api/pagemap/detect            {"book_id"}  guess the anchor from the PDF's own page numbers
   GET    /api/health          unauthenticated liveness probe
 """
@@ -73,7 +74,7 @@ def search(params):
     base = f"from recipes_fts f join recipes r on r.id=f.rowid join books b on b.id=r.book_id where {where}"
     total = C.execute(f"select count(*) {base}", args).fetchone()[0]
     rows = C.execute(
-        f"select r.id, r.title, r.page, r.yield, r.ingredients_json, b.id as bid, b.title as book, "
+        f"select r.id, r.title, r.page, r.pdf_page, r.yield, r.ingredients_json, b.id as bid, b.title as book, "
         f"b.author, b.format, b.pdf_rel, b.library_id, b.page_map {base} order by bm25(recipes_fts, 10.0, 3.0, 1.0) limit ? offset ?",
         args + [limit, offset]).fetchall()
     books = C.execute(
@@ -83,11 +84,11 @@ def search(params):
     results = []
     for r in rows:
         ing = json.loads(r["ingredients_json"])
-        printed, pdf = pagemap.resolve(r["format"], r["page"], pagemap.parse(r["page_map"]))
+        printed, pdf = pagemap.resolve(r["format"], r["page"], pagemap.parse(r["page_map"]), r["pdf_page"])
         has_pdf = bool(r["pdf_rel"] and r["library_id"])
         results.append({
             "id": r["id"], "title": r["title"], "page": r["page"], "yield": r["yield"],
-            "printed_page": printed, "pdf_page": pdf if has_pdf else None,
+            "printed_page": printed, "pdf_page": pdf if has_pdf else None, "format": r["format"],
             "ingredients": ing[:8], "n_ingredients": len(ing),
             "book_id": r["bid"], "book": r["book"], "author": (r["author"] or "").replace("|", ","),
             "has_pdf": has_pdf,
@@ -131,11 +132,11 @@ def pagemap_info(bid):
         return None
     anchors = pagemap.parse(b["page_map"])
     path = book_pdf(bid)
-    rows = C.execute("select title, page from recipes where book_id=? and page is not null order by random() limit 6",
+    rows = C.execute("select title, page, pdf_page from recipes where book_id=? and (page is not null or pdf_page is not null) order by random() limit 6",
                      (bid,)).fetchall()
     samples = []
     for r in rows:
-        printed, pdf = pagemap.resolve(b["format"], r["page"], anchors)
+        printed, pdf = pagemap.resolve(b["format"], r["page"], anchors, r["pdf_page"])
         samples.append({"title": r["title"], "stored": r["page"], "printed_page": printed, "pdf_page": pdf})
     return {"book_id": b["id"], "title": b["title"], "format": b["format"], "has_pdf": bool(path),
             "pdf_pages": _pdf_pages(path) if path else None, "anchors": [list(a) for a in anchors],
@@ -291,6 +292,12 @@ class H(BaseHTTPRequestHandler):
                     self.send_json({"error": "this book has no PDF attached"}, 400)
                 else:
                     self.send_json(pagemap.detect(path))
+            elif u.path == "/api/locate-pages":
+                try:
+                    self.engine.locate_pages(int(body.get("book_id", 0)))
+                    self.send_json({"ok": True}, 202)
+                except ValueError as e:
+                    self.send_json({"error": str(e)}, 400)
             elif u.path == "/api/fix-titles":
                 try:
                     mode = self.engine.fix_titles(int(body.get("book_id", 0)), bool(body.get("reindex")))

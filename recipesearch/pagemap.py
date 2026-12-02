@@ -80,16 +80,20 @@ def printed_to_pdf(printed, anchors):
     return n if n >= 1 else None
 
 
-def resolve(book_format, page, anchors):
+def resolve(book_format, page, anchors, located=None):
     """-> (printed, pdf) for one recipe; either may be None when unknown.
 
-    PDF-sourced: stored page is the PDF page.  EPUB-sourced: stored page is the printed label."""
+    PDF-sourced: stored page is the PDF page.  EPUB-sourced: stored page is the printed label.
+    `located` is a PDF page found by searching the PDF text (EPUB-sourced books); it wins over the offset arithmetic."""
     if book_format == "pdf":
         pdf = as_int(page)
         return pdf_to_printed(pdf, anchors), pdf
     printed = as_int(page)
     label = None if page is None else str(page).strip() or None
-    return (printed if printed is not None else label), printed_to_pdf(printed, anchors)
+    pdf = located or printed_to_pdf(printed, anchors)
+    if label is None and pdf:
+        label = pdf_to_printed(pdf, anchors)        # no printed label in the EPUB: derive it from the located page
+    return (printed if printed is not None else label), pdf
 
 
 # ---------- auto-detection ----------
@@ -156,3 +160,76 @@ def detect(path, samples=48):
             pdf = where[off]
             res.update(anchors=[[pdf, pdf - off]], method="page-numbers", confidence=round(min(1.0, cnt / max(tried, 1)), 2))
     return res
+
+
+# ---------- finding a recipe's PDF page by searching the PDF's text ----------
+_TOK = re.compile(r"[^\W_]+", re.U)
+_STOP = {"with", "and", "the", "for", "from", "into", "your", "that", "this", "about", "each", "cut", "per"}
+
+
+def _toks(text, n=3):
+    return [t for t in _TOK.findall(text.lower()) if len(t) >= n and not t.isdigit()]
+
+
+def _page_sets(doc, progress=None):
+    sets = []
+    for i in range(len(doc)):
+        try:
+            sets.append(set(_toks(doc[i].get_text())))
+        except Exception:
+            sets.append(set())
+        if progress and i % 25 == 0:
+            progress("pages", i, len(doc))
+    return sets
+
+
+def locate(pdf_path, recipes, progress=None):
+    """Find the PDF page each recipe starts on by looking for its title words and its ingredient lines in the page text.
+
+    recipes: list of dicts with "title" and "ingredients".  Returns {index_in_list: pdf_page (1-based)}.
+    A page only counts when most of the title *and* most of the first ingredient lines are on it, so index
+    entries and cross-references ("see Roast Chicken, p. 12") don't match.  Scanned PDFs without a text layer
+    yield nothing."""
+    import pymupdf
+    doc = pymupdf.open(pdf_path)
+    sets = _page_sets(doc, progress)
+    if sum(1 for s in sets if len(s) > 20) < max(3, len(sets) // 10):
+        return {}                                              # no usable text layer
+    postings = {}                                              # token -> pages containing it (rarest-token candidate lookup)
+    for p, s in enumerate(sets):
+        for t in s:
+            postings.setdefault(t, []).append(p)
+    out = {}
+    for ri, r in enumerate(recipes):
+        title = [t for t in _toks(r.get("title") or "") if t not in _STOP]
+        ings = []
+        for line in (r.get("ingredients") or [])[:8]:
+            tk = [t for t in _toks(line, 4) if t not in _STOP]
+            if tk:
+                ings.append(tk)
+        if not title or len(ings) < 2:
+            continue
+        cand = None
+        for t in sorted(set(title), key=lambda t: len(postings.get(t, ()))):   # start from the rarest title word
+            pages = postings.get(t)
+            if pages:
+                cand = pages
+                break
+        if not cand or len(cand) > 400:
+            continue
+        scored = []
+        for p in cand:
+            s = sets[p]
+            ts = sum(t in s for t in title) / len(title)
+            if ts < 0.7:
+                continue
+            nxt = sets[p + 1] if p + 1 < len(sets) else set()   # ingredient list may spill onto the next page
+            ig = sum(1 for tk in ings if sum((t in s or t in nxt) for t in tk) / len(tk) >= 0.6) / len(ings)
+            if ig < 0.6:
+                continue
+            scored.append((p, ts + ig))
+        if scored:
+            top = max(sc for _, sc in scored)
+            # a recipe's method pages repeat its title words; the start page is the earliest one that fits nearly as well
+            out[ri] = min(p for p, sc in scored if sc >= top - 0.25) + 1
+    return out

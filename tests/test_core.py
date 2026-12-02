@@ -273,3 +273,69 @@ def test_search_shows_both_numbers_and_only_pdf_is_linkable(env):
         db.insert_recipe(c, ids["2"], {"title": "Pdf Soup", "ingredients": ["1 leek"], "page": 16})
         c.commit()
     assert hit("Pdf Soup")["printed_page"] == 10
+
+
+def test_locate_finds_recipe_pages_and_ignores_index_entries(tmp_path):
+    import pymupdf
+    recipes = [
+        {"title": "Roasted Sunchokes with Salmon", "ingredients": ["10 sunchokes cut into pieces", "4 salmon fillets", "olive oil", "chili flakes"]},
+        {"title": "Lemon Drizzle Cake", "ingredients": ["200g butter softened", "200g caster sugar", "4 eggs", "zest of lemons"]},
+        {"title": "Mystery Stew", "ingredients": ["1 unicorn", "2 dragons"]},       # not in the book
+    ]
+    d = pymupdf.open()
+    filler = " ".join(f"word{chr(97 + i % 26)}{chr(97 + i // 26)}x" for i in range(80))
+    for i in range(12):
+        pg = d.new_page()
+        if i == 2:       # index page: titles only, no ingredients
+            pg.insert_textbox(pymupdf.Rect(50, 50, 550, 700), "Index\n" + "\n".join(r["title"] for r in recipes) + "\n" + filler, fontsize=10)
+        elif i == 5:
+            pg.insert_textbox(pymupdf.Rect(50, 50, 550, 700), recipes[0]["title"] + "\n" + "\n".join(recipes[0]["ingredients"]) + "\n" + filler, fontsize=10)
+        elif i == 8:
+            pg.insert_textbox(pymupdf.Rect(50, 50, 550, 700), recipes[1]["title"] + "\n" + "\n".join(recipes[1]["ingredients"]) + "\n" + filler, fontsize=10)
+        else:
+            pg.insert_textbox(pymupdf.Rect(50, 50, 550, 700), f"Chapter text {i}\n" + filler, fontsize=10)
+    path = str(tmp_path / "b.pdf")
+    d.save(path)
+    assert pagemap.locate(path, recipes) == {0: 6, 1: 9}          # 1-based; index page 3 and the absent recipe are skipped
+
+
+def test_located_page_wins_over_offset_and_derives_printed():
+    a = [(7, 1)]
+    assert pagemap.resolve("epub", "10", a, located=17) == (10, 17)
+    assert pagemap.resolve("epub", None, a, located=17) == (11, 17)      # EPUB had no label: derived from the mapping
+    assert pagemap.resolve("epub", None, [], located=17) == (None, 17)
+
+
+def test_spot_fix_locates_pages_for_epub_books_via_engine(env):
+    import pymupdf
+    lib = env / "books" / "lib"
+    make_calibre(str(lib), [(1, "Cakes", "A", {"EPUB": 10, "PDF": 10}), (2, "Only Pdf", "B", {"PDF": 10})])
+    rec = {"title": "Lemon Drizzle Cake", "ingredients": ["200g butter softened", "200g caster sugar", "4 eggs", "zest of lemons"]}
+    d = pymupdf.open()
+    filler = " ".join(f"word{chr(97 + i % 26)}{chr(97 + i // 26)}x" for i in range(80))
+    for i in range(6):
+        d.new_page().insert_textbox(pymupdf.Rect(50, 50, 550, 700),
+                                    (rec["title"] + "\n" + "\n".join(rec["ingredients"]) + "\n" if i == 3 else "") + filler, fontsize=10)
+    d.save(str(lib / "A" / "Cakes (1)" / "Cakes.pdf"))
+    db.init()
+    e = Engine()
+    lid = e.add_library(str(lib))["id"]
+    e.scan_library(dict(db.reader().execute("select * from libraries where id=?", (lid,)).fetchone()))
+    with db.write_lock():
+        c = db.writer()
+        ids = {r["key"]: r["id"] for r in c.execute("select id,key from books")}
+        c.execute("update books set status='ok', format='epub' where key='1'")
+        c.execute("update books set status='ok', format='pdf' where key='2'")
+        db.insert_recipe(c, ids["1"], dict(rec, page=None))
+        c.commit()
+    with pytest.raises(ValueError):
+        e.locate_pages(ids["2"])                       # pdf-indexed books already have PDF pages
+    assert server.search({"q": ["lemon"]})["results"][0]["pdf_page"] is None
+    e.locate_pages(ids["1"])
+    for _ in range(100):
+        if ids["1"] in e.page_results:
+            break
+        time.sleep(0.1)
+    assert e.page_results[ids["1"]] == {"found": 1, "total": 1}
+    hit = server.search({"q": ["lemon"]})["results"][0]
+    assert hit["pdf_page"] == 4 and hit["format"] == "epub"

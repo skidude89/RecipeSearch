@@ -27,7 +27,7 @@ BOOK_COLS = {          # added to books if missing
     "library_id": "integer", "key": "text", "rel_path": "text", "pdf_rel": "text", "sig": "text",
     "status": "text", "error": "text", "text_source": "text", "ingested_at": "real", "page_map": "text",
 }
-RECIPE_COLS = {"src": "text", "tq": "real"}
+RECIPE_COLS = {"src": "text", "tq": "real", "pdf_page": "integer"}
 
 _write_lock = threading.RLock()
 _local = threading.local()
@@ -90,11 +90,11 @@ def write_lock():
 def insert_recipe(c, book_id, r, src=None):
     ing_text = "\n".join(r["ingredients"])
     cur = c.execute(
-        "insert into recipes(book_id,title,page,yield,headnote,ingredients_json,ingredients_text,method,components_json,src)"
-        " values(?,?,?,?,?,?,?,?,?,?)",
+        "insert into recipes(book_id,title,page,yield,headnote,ingredients_json,ingredients_text,method,components_json,src,pdf_page)"
+        " values(?,?,?,?,?,?,?,?,?,?,?)",
         (book_id, r["title"], r.get("page"), r.get("yield"), r.get("headnote") or "",
          json.dumps(r["ingredients"], ensure_ascii=False), ing_text, r.get("method") or "",
-         json.dumps(r.get("components", []), ensure_ascii=False), src))
+         json.dumps(r.get("components", []), ensure_ascii=False), src, r.get("pdf_page")))
     c.execute("insert into recipes_fts(rowid,title,ingredients,headnote) values(?,?,?,?)",
               (cur.lastrowid, r["title"], ing_text, r.get("headnote") or ""))
     return cur.lastrowid

@@ -93,6 +93,15 @@ def run(job):
         if good(recs2, vocab) > good(recs, vocab):
             recs, nblocks, orphans, source = recs2, nblocks2, orphans2, "ocr"
 
+    if fmt == "epub" and job.get("pdf_path"):
+        progress("pages")
+        try:
+            from . import pagemap
+            for i, pg in pagemap.locate(job["pdf_path"], recs, progress).items():
+                recs[i]["pdf_page"] = pg
+        except Exception as e:                      # page lookup is a nicety; never fail the book over it
+            print(f"page lookup failed: {e}", file=sys.stderr, flush=True)
+
     meta = read_meta(path, fmt) if job.get("read_meta") else ("", "")
     return {"title": meta[0], "author": meta[1], "text_source": source, "nblocks": nblocks,
             "n_orphans": len(orphans), "recipes": recs, "orphans": orphans, "secs": time.time() - t0}
