@@ -10,6 +10,8 @@ Rows from a pre-existing recipes.db have status NULL (treated as ok) until their
 import json, os, re, subprocess, sys, threading, time, traceback, uuid
 from concurrent.futures import ThreadPoolExecutor
 
+from . import __version__
+
 from . import config, db, library, llm, vocab
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -457,4 +459,5 @@ class Engine:
                 "fix_results": {str(k): v for k, v in self.fix_results.items()},
                 "page_results": {str(k): v for k, v in self.page_results.items()},
                 "workers": config.WORKERS, "ocr": config.OCR, "llm": llm.enabled(),
-                "scan_interval": config.SCAN_INTERVAL, "books_dir": config.BOOKS_DIR}
+                "scan_interval": config.SCAN_INTERVAL, "books_dir": config.BOOKS_DIR,
+                "version": __version__}

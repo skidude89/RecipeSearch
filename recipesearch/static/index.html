@@ -123,6 +123,19 @@
   .pgsamples a, .pg a { color: var(--accent); font-weight: 600; }
   .pgmsg { font-size: .85rem; margin: 8px 0; }
   .pgmsg.err { color: var(--exc); }
+  .card { position: relative; }
+  .card h3 { padding-right: 34px; }
+  .wrench { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border: 0; border-radius: 8px;
+            background: transparent; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0; }
+  .wrench:hover, .wrench[aria-expanded="true"] { background: var(--line); color: var(--accent); }
+  .wmenu { position: absolute; top: 38px; right: 8px; z-index: 5; min-width: 220px; background: var(--card);
+           border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.25); padding: 4px; display: none; }
+  .wmenu.open { display: block; }
+  .wmenu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink);
+                  font: inherit; font-size: .88rem; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+  .wmenu button:hover:not(:disabled) { background: var(--line); }
+  .wmenu button:disabled { opacity: .45; cursor: default; }
+  footer { max-width: 1100px; margin: 0 auto; padding: 0 16px 24px; text-align: center; color: var(--muted); font-size: .78rem; }
 </style>
 </head>
 <body>
@@ -148,6 +161,7 @@
     <div class="pager" id="pager"></div>
   </section>
 </main>
+<footer id="ver"></footer>
 <dialog id="libdlg">
   <div class="dhead"><h2>Libraries</h2><button class="btn" id="libclose">Close</button></div>
   <div class="dbody">
@@ -267,7 +281,7 @@ function renderFacets(books) {
 function pageHtml(r) {
   const printed = r.printed_page, pdf = r.pdf_page;
   const bookPg = printed != null ? '<span class="pg"><span class="lbl">Book p.</span> ' + esc(String(printed)) + "</span>" : "";
-  const fix = r.has_pdf ? '<button class="pgfix" title="Set how printed page numbers line up with the PDF">fix</button>' : "";
+  const fix = "";
   if (pdf != null)
     return " \u00b7 " + (bookPg ? bookPg + " \u00b7 " : "") + '<span class="pg"><span class="lbl">PDF p.</span> <a target="_blank" rel="noopener" href="/file?book=' +
       r.book_id + "#page=" + pdf + '">' + pdf + "</a></span>" + fix;
@@ -287,20 +301,27 @@ function renderResults(rs) {
       '<div class="meta">' + esc(r.book) + (r.author ? " — " + esc(r.author) : "") + pg +
       (r.yield ? " · " + esc(r.yield) : "") + "</div>" +
       '<ul class="ings">' + r.ingredients.map(i => "<li>" + hl(i) + "</li>").join("") + "</ul>";
-    c.querySelectorAll(".pgfix").forEach(b => b.onclick = () => openPageMap(r.book_id));
-    if (r.has_pdf && r.format === "epub" && r.pdf_page == null) {
-      const fp = document.createElement("button"); fp.className = "more"; fp.dataset.findpages = "1";
-      fp.textContent = "Find PDF pages in this book";
-      fp.title = "Search the PDF's text for where each recipe in \"" + r.book + "\" starts (no AI needed)";
-      fp.onclick = () => findPages(r.book_id, r.book, fp);
-      c.appendChild(fp);
-    }
-    if (llmOn) {
-      const fx = document.createElement("button"); fx.className = "more"; fx.dataset.fix = "1";
-      fx.textContent = "Fix titles in this book";
-      fx.title = "Re-run the AI title repair for \"" + r.book + "\" and replace the titles it added earlier";
-      fx.onclick = () => fixTitles(r.book_id, r.book, fx);
-      c.appendChild(fx);
+    const items = [];
+    if (r.has_pdf) items.push({ label: "Fix page numbers...", title: "Set how printed page numbers line up with the PDF",
+                                run: () => openPageMap(r.book_id) });
+    if (r.has_pdf && r.format === "epub" && r.pdf_page == null)
+      items.push({ label: "Find PDF pages in this book", cls: "findpages", title: "Search the PDF's text for where each recipe in \"" + r.book + "\" starts (no AI needed)",
+                   run: b => findPages(r.book_id, r.book, b) });
+    if (llmOn)
+      items.push({ label: "Fix titles in this book", cls: "fix", title: "Re-run the AI title repair for \"" + r.book + "\" and replace the titles it added earlier",
+                   run: b => fixTitles(r.book_id, r.book, b) });
+    if (items.length) {
+      const w = document.createElement("button"); w.className = "wrench"; w.textContent = "\u{1F527}";
+      w.title = "Fix options"; w.setAttribute("aria-label", "Fix options"); w.setAttribute("aria-expanded", "false");
+      const m = document.createElement("div"); m.className = "wmenu";
+      items.forEach(it => {
+        const b = document.createElement("button"); b.textContent = it.label; b.title = it.title;
+        if (it.cls) b.dataset[it.cls === "fix" ? "fix" : "findpages"] = "1";
+        b.onclick = e => { e.stopPropagation(); if (!it.cls) closeMenus(); it.run(b); };
+        m.appendChild(b);
+      });
+      w.onclick = e => { e.stopPropagation(); const o = !m.classList.contains("open"); closeMenus(); if (o) { m.classList.add("open"); w.setAttribute("aria-expanded", "true"); } };
+      c.appendChild(w); c.appendChild(m);
     }
     if (r.n_ingredients > r.ingredients.length) {
       const b = document.createElement("button"); b.className = "more";
@@ -319,8 +340,14 @@ function renderResults(rs) {
     el.appendChild(c);
   });
 }
+function closeMenus() {
+  document.querySelectorAll(".wmenu.open").forEach(m => m.classList.remove("open"));
+  document.querySelectorAll(".wrench[aria-expanded=true]").forEach(w => w.setAttribute("aria-expanded", "false"));
+}
+document.addEventListener("click", closeMenus);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
 let llmOn = false;
-fetch("/api/status").then(r => r.json()).then(s => { llmOn = !!s.llm; }).catch(() => {});
+fetch("/api/status").then(r => r.json()).then(s => { llmOn = !!s.llm; if (s.version) $("#ver").textContent = "RecipeSearch v" + s.version; }).catch(() => {});
 async function findPages(bookId, name, btn) {
   const all = () => [...document.querySelectorAll("#results button[data-findpages]")];
   const reset = () => all().forEach(x => { x.disabled = false; x.textContent = "Find PDF pages in this book"; });
@@ -348,7 +375,7 @@ async function findPages(bookId, name, btn) {
   }
 }
 async function fixTitles(bookId, name, btn) {
-  const fixBtns = () => [...document.querySelectorAll("#results button.more")].filter(x => x.dataset.fix);
+  const fixBtns = () => [...document.querySelectorAll("#results .wmenu button")].filter(x => x.dataset.fix);
   const reset = () => { btn.textContent = "Fix titles in this book"; fixBtns().forEach(x => x.disabled = false); };
   const post = reindex => fetch("/api/fix-titles", { method: "POST", headers: { "Content-Type": "application/json" },
                                                      body: JSON.stringify({ book_id: bookId, reindex }) });

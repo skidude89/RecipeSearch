@@ -1,0 +1,11 @@
+#!/bin/sh
+# Bump the patch version in recipesearch/__init__.py on every commit and stage it.
+# Enable once per clone:  git config core.hooksPath .githooks
+f=recipesearch/__init__.py
+cur=$(sed -n 's/^__version__ = "\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\)"$/\1 \2 \3/p' "$f")
+[ -z "$cur" ] && { echo "pre-commit: cannot parse version in $f" >&2; exit 1; }
+set -- $cur
+new="$1.$2.$(($3 + 1))"
+sed -i "s/^__version__ = .*/__version__ = \"$new\"/" "$f"
+git add "$f"
+echo "version -> $new"
