@@ -69,8 +69,8 @@ def test_legacy_db_is_adopted_in_place(env):
     create table orphans(id integer primary key, book_id, page, before_json, ingredients_json, after_json);
     create virtual table recipes_fts using fts5(title, ingredients, headnote, content='recipes', content_rowid='id');
     insert into books values(7,'Soup','Cook, Ann','epub','Cookbooks/Cook/Soup (7)/Soup.epub',1,3,'',1);
-    insert into recipes values(1,7,'Leek Soup',5,null,'','["3 leeks"]','3 leeks','', '[]');
-    insert into recipes_fts(rowid,title,ingredients,headnote) values(1,'Leek Soup','3 leeks','');
+    insert into recipes values(1,7,'Leek Soup',5,null,'A silky winter classic.','["3 leeks"]','3 leeks','', '[]');
+    insert into recipes_fts(rowid,title,ingredients,headnote) values(1,'Leek Soup','3 leeks','A silky winter classic.');
     """)
     c.commit()
     c.close()
@@ -78,7 +78,10 @@ def test_legacy_db_is_adopted_in_place(env):
     assert db.init() is False                      # second start: already migrated
     b = db.reader().execute("select * from books where id=7").fetchone()
     assert b["key"] == "7" and b["library_id"] is None
-    assert server.search({"q": ["leek"]})["total"] == 1      # legacy recipes still searchable
+    res = server.search({"q": ["leek"]})
+    assert res["total"] == 1                                  # legacy recipes still searchable
+    assert res["results"][0]["description"] == "A silky winter classic."   # shown on the card...
+    assert server.search({"q": ["silky"]})["total"] == 0      # ...but not searchable
 
 
 # ---------- scanning ----------

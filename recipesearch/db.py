@@ -19,9 +19,9 @@ create table if not exists recipes(
 create table if not exists orphans(
     id integer primary key, book_id, page, before_json, ingredients_json, after_json);
 create virtual table if not exists recipes_fts using fts5(
-    title, ingredients, headnote, content='recipes', content_rowid='id',
+    title, ingredients, content='recipes', content_rowid='id',
     tokenize='porter unicode61 remove_diacritics 2');
-"""
+"""   # only title + ingredients are searchable; headnote/method are stored for display, not indexed
 
 BOOK_COLS = {          # added to books if missing
     "library_id": "integer", "key": "text", "rel_path": "text", "pdf_rel": "text", "sig": "text",
@@ -48,7 +48,13 @@ def init():
     legacy = (c.execute("select 1 from sqlite_master where name='books'").fetchone() is not None
               and c.execute("select 1 from sqlite_master where name='libraries'").fetchone() is None)
     c.execute("pragma journal_mode=wal")
+    fts = c.execute("select sql from sqlite_master where name='recipes_fts'").fetchone()
+    stale_fts = fts is not None and "headnote" in fts[0]      # older index also covered the headnote
+    if stale_fts:
+        c.execute("drop table recipes_fts")
     c.executescript(BASE_SCHEMA)
+    if stale_fts:
+        c.execute("insert into recipes_fts(rowid,title,ingredients) select id,title,ingredients_text from recipes")
     for table, cols in (("books", BOOK_COLS), ("recipes", RECIPE_COLS)):
         have = {r[1] for r in c.execute(f"pragma table_info({table})")}
         for name, typ in cols.items():
@@ -95,15 +101,15 @@ def insert_recipe(c, book_id, r, src=None):
         (book_id, r["title"], r.get("page"), r.get("yield"), r.get("headnote") or "",
          json.dumps(r["ingredients"], ensure_ascii=False), ing_text, r.get("method") or "",
          json.dumps(r.get("components", []), ensure_ascii=False), src, r.get("pdf_page")))
-    c.execute("insert into recipes_fts(rowid,title,ingredients,headnote) values(?,?,?,?)",
-              (cur.lastrowid, r["title"], ing_text, r.get("headnote") or ""))
+    c.execute("insert into recipes_fts(rowid,title,ingredients) values(?,?,?)",
+              (cur.lastrowid, r["title"], ing_text))
     return cur.lastrowid
 
 
 def delete_book_recipes(c, book_id):
-    for row in c.execute("select id,title,ingredients_text,headnote from recipes where book_id=?", (book_id,)).fetchall():
-        c.execute("insert into recipes_fts(recipes_fts,rowid,title,ingredients,headnote) values('delete',?,?,?,?)",
-                  (row["id"], row["title"], row["ingredients_text"], row["headnote"] or ""))
+    for row in c.execute("select id,title,ingredients_text from recipes where book_id=?", (book_id,)).fetchall():
+        c.execute("insert into recipes_fts(recipes_fts,rowid,title,ingredients) values('delete',?,?,?)",
+                  (row["id"], row["title"], row["ingredients_text"]))
     c.execute("delete from recipes where book_id=?", (book_id,))
     c.execute("delete from llm_res where orphan_id in (select id from orphans where book_id=?)", (book_id,))
     c.execute("delete from orphans where book_id=?", (book_id,))

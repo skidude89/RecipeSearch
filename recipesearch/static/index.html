@@ -58,6 +58,9 @@
   .meta { color: var(--muted); font-size: .85rem; margin: 2px 0 6px; }
   .meta a { color: var(--accent); text-decoration: none; font-weight: 600; }
   .meta a:hover { text-decoration: underline; }
+  .desc { margin: 0 0 6px; font-size: .88rem; color: var(--muted); line-height: 1.35; cursor: pointer;
+          display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .desc.open { display: block; }
   .ings { margin: 4px 0 0; padding: 0; list-style: none; font-size: .88rem; columns: 2; column-gap: 24px; }
   .ings li { break-inside: avoid; padding: 1px 0; }
   mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
@@ -300,7 +303,10 @@ function renderResults(rs) {
     c.innerHTML = "<h3>" + hl(r.title) + "</h3>" +
       '<div class="meta">' + esc(r.book) + (r.author ? " — " + esc(r.author) : "") + pg +
       (r.yield ? " · " + esc(r.yield) : "") + "</div>" +
+      (r.description ? '<p class="desc" title="Click to expand">' + esc(r.description) + "</p>" : "") +
       '<ul class="ings">' + r.ingredients.map(i => "<li>" + hl(i) + "</li>").join("") + "</ul>";
+    const dp = c.querySelector(".desc");
+    if (dp) dp.onclick = () => dp.classList.toggle("open");
     const items = [];
     if (r.has_pdf) items.push({ label: "Fix page numbers...", title: "Set how printed page numbers line up with the PDF",
                                 run: () => openPageMap(r.book_id) });

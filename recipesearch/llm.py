@@ -117,10 +117,10 @@ def apply_book(book_id, replace=False):
     with db.write_lock():
         c = db.writer()
         if replace:
-            for row in c.execute("select id,title,ingredients_text,headnote from recipes where book_id=? and src='llm'",
+            for row in c.execute("select id,title,ingredients_text from recipes where book_id=? and src='llm'",
                                  (book_id,)).fetchall():
-                c.execute("insert into recipes_fts(recipes_fts,rowid,title,ingredients,headnote) values('delete',?,?,?,?)",
-                          (row["id"], row["title"], row["ingredients_text"], row["headnote"] or ""))
+                c.execute("insert into recipes_fts(recipes_fts,rowid,title,ingredients) values('delete',?,?,?)",
+                          (row["id"], row["title"], row["ingredients_text"]))
             c.execute("delete from recipes where book_id=? and src='llm'", (book_id,))
         rows = c.execute("select o.*, r.title as t from orphans o join llm_res r on r.orphan_id=o.id "
                          "where o.book_id=? and r.status='ok'", (book_id,)).fetchall()

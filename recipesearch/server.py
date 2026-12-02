@@ -74,8 +74,8 @@ def search(params):
     base = f"from recipes_fts f join recipes r on r.id=f.rowid join books b on b.id=r.book_id where {where}"
     total = C.execute(f"select count(*) {base}", args).fetchone()[0]
     rows = C.execute(
-        f"select r.id, r.title, r.page, r.pdf_page, r.yield, r.ingredients_json, b.id as bid, b.title as book, "
-        f"b.author, b.format, b.pdf_rel, b.library_id, b.page_map {base} order by bm25(recipes_fts, 10.0, 3.0, 1.0) limit ? offset ?",
+        f"select r.id, r.title, r.page, r.pdf_page, r.yield, r.headnote, r.ingredients_json, b.id as bid, b.title as book, "
+        f"b.author, b.format, b.pdf_rel, b.library_id, b.page_map {base} order by bm25(recipes_fts, 10.0, 3.0) limit ? offset ?",
         args + [limit, offset]).fetchall()
     books = C.execute(
         f"select b.id, b.title, count(*) n from recipes_fts f join recipes r on r.id=f.rowid "
@@ -88,6 +88,7 @@ def search(params):
         has_pdf = bool(r["pdf_rel"] and r["library_id"])
         results.append({
             "id": r["id"], "title": r["title"], "page": r["page"], "yield": r["yield"],
+            "description": (r["headnote"] or "").strip(),
             "printed_page": printed, "pdf_page": pdf if has_pdf else None, "format": r["format"],
             "ingredients": ing[:8], "n_ingredients": len(ing),
             "book_id": r["bid"], "book": r["book"], "author": (r["author"] or "").replace("|", ","),
