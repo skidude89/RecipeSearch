@@ -101,3 +101,43 @@ then `docker compose up -d`. Change it back to `:latest` to follow new versions 
 | Bookmarked book filter points at wrong book | Re-added books get new IDs; refresh bookmarks. |
 | Anyone on the LAN can read PDFs | Set `APP_USER` and `APP_PASS` in compose, or put it behind Nginx Proxy Manager with auth. |
 | `docker compose pull` says unauthorized | Package went private; set it back to public in GitHub > Packages. |
+
+## 8. Optional: Ollama (LLM title repair)
+
+Without Ollama everything works; this only recovers recipe titles the extractor lost (mostly OCR'd PDFs). It runs
+once per book, when the book is first indexed. It does nothing for books already in the index.
+
+**1. Run Ollama.** Install the `ollama` container from Unraid Community Apps (or run it any other way). It listens on
+port `11434`. A GPU is optional; the title prompts are tiny, so CPU is fine, just slower.
+
+**2. Pull the model** (default is `qwen3:8b`, about 5 GB):
+
+```bash
+docker exec ollama ollama pull qwen3:8b
+```
+
+**3. Check it answers.** Use the server's IP or hostname, not `localhost` (RecipeSearch is in a different container):
+
+```bash
+curl -s http://<server>:11434/api/tags | head -c 200
+```
+
+**4. Turn it on.** In `docker-compose.yml` uncomment the `environment:` block and these two lines:
+
+```yaml
+    environment:
+      OLLAMA_URL: http://<server>:11434
+      OLLAMA_MODEL: qwen3:8b
+```
+
+Then `docker compose up -d` and check the startup log line shows `llm=on`:
+
+```bash
+docker logs recipesearch 2>&1 | grep llm=
+```
+
+**5. Use it on existing books.** Only newly indexed books are repaired. To repair books already indexed, remove the
+library in the UI and add it again (this deletes index rows only, never your files; OCR is cached so it is quick).
+If Ollama is unreachable, indexing carries on and the log says the title repair was skipped.
+
+A different model works if you set `OLLAMA_MODEL` to it (pull it first). Larger models are slower per book.
