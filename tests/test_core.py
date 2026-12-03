@@ -410,3 +410,30 @@ def test_title_check_replaces_suspect_titles_and_keeps_good_ones(env, monkeypatc
     out = llm.repair_book(1, log=lambda *a: None, redo=True)
     assert out.fixed == 1
     assert db.reader().execute("select title from recipes where id=1").fetchone()[0].startswith("HELADO DE FRESA with")
+
+
+def _recipe_blocks(*heads):
+    from recipesearch.extract import Block as B
+    return [*[B("h", h, 63) for h in heads],
+            B("p", "A fabulous main course that suits dinner parties and is easy to make ahead of time for friends.", 63),
+            B("h", "Ingredients", 63), B("p", "200g (7oz) butter", 63), B("p", "4 shallots, chopped", 63),
+            B("p", "2 tbsp olive oil", 63), B("p", "sea salt flakes and pepper", 63),
+            B("p", "Melt the butter in a pan, add the shallots and cook gently until soft and golden, about ten minutes.", 63)]
+
+
+def test_title_set_over_two_heading_lines_is_joined():
+    from recipesearch import extract
+    cases = [("Fillet of Beef, Braised Morels, Smoked Bone Marrow", "& Red Wine Sauce | SERVES 6",
+              "Fillet of Beef, Braised Morels, Smoked Bone Marrow & Red Wine Sauce"),
+             ("Sautéed Veal Sweetbreads, Almond Crumb, Wild", "Garlic with Madeira Sauce | SERVES 6",
+              "Sautéed Veal Sweetbreads, Almond Crumb, Wild Garlic with Madeira Sauce"),
+             ("Carpaccio of Scallops, Avocado, Crisp Crudités &", "Citrus | SERVES 4",
+              "Carpaccio of Scallops, Avocado, Crisp Crudités & Citrus")]
+    for first, second, want in cases:
+        recs = extract.find_recipes(_recipe_blocks(first, second))
+        assert [r["title"] for r in recs] == [want], (first, [r["title"] for r in recs])
+    # a different recipe's title on the line above (short, complete) is not part of this title
+    recs = extract.find_recipes(_recipe_blocks("Gin Fizz with Crab Rolls", "Gin Fizz | Serves 1"))
+    assert [r["title"] for r in recs] == ["Gin Fizz"]
+    # a trailing pipe with the yield on the next line is not part of the title
+    assert extract.clean_title("Roasted Monkfish, White Asparagus, Green Olives |") == "Roasted Monkfish, White Asparagus, Green Olives"

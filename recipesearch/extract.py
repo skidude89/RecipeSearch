@@ -243,7 +243,7 @@ def looks_like_title(b):
 
 
 def clean_title(t):
-    t = t.split(" | ")[0]
+    t = t.split(" | ")[0].rstrip(" |")
     if re.fullmatch(r"(?:\S ){3,}\S(?: (?:\S ){2,}\S)*", t.strip()):      # "S M O K E D  M U S S E L S"
         t = re.sub(r"(?<=\S) (?=\S)", "", re.sub(r"\s{2,}", "\u0000", t)).replace("\u0000", " ")
     t = re.sub(r"\s+(ADAPTED FROM|INSPIRED BY|ADAPTED|BASED ON).*$", "", t, flags=re.I)
@@ -341,6 +341,24 @@ def suspect_title(t):
     if t[0].islower() and not ALLOW_LOWER[0]:
         return "lowercase"
     return None
+
+
+def _title_continues(blocks, ti, ing):
+    """True when blocks[ti] is the second line of a recipe title set over two heading lines:
+         'Fillet of Beef, Braised Morels, Smoked Bone Marrow' / '& Red Wine Sauce | SERVES 6'
+    The line above must be a plain title-ish heading on the same page, and either end like an unfinished phrase or
+    be long enough to be a full-width first line while this line carries the yield."""
+    cur = blocks[ti]
+    if ti == 0:
+        return False
+    prev = blocks[ti - 1]
+    if prev.kind != "h" or cur.kind != "h" or prev.page != cur.page or ing[ti - 1] or " | " in prev.text:
+        return False
+    if SKIP_TITLE_RE.match(prev.text) or SECTION_RE.match(prev.text) or YIELD_RE.search(prev.text) or not looks_like_title(prev):
+        return False
+    tail = cur.text.split(" | ", 1)[1] if " | " in cur.text else ""
+    unfinished = bool(re.search(r"(,|&|(and|with|in|on|of|the|a|wild|fresh))$", prev.text.strip(), re.I))
+    return unfinished or (len(prev.text) >= 38 and bool(YIELD_RE.search(tail)))
 
 
 def _wrapped_yield(blocks, i):
@@ -450,7 +468,7 @@ def find_recipes(blocks):
         limit = recipes[k + 1][0] if k + 1 < len(recipes) else min(n, z + 40)
         # join split titles: "Grilled Sardines" / "with Pickled Onions"
         title, lo = blocks[ti].text, ti
-        if SUBTITLE_RE.match(title) and ti > 0 and blocks[ti - 1].kind == "h"                 and looks_like_title(blocks[ti - 1]) and ing[ti - 1] is False:
+        if (SUBTITLE_RE.match(title) or _title_continues(blocks, ti, ing)) and ti > 0 and blocks[ti - 1].kind == "h"                 and looks_like_title(blocks[ti - 1]) and ing[ti - 1] is False:
             title, lo = blocks[ti - 1].text + " " + title, ti - 1
         hi = ti + 1
         wrap_yield = None
@@ -488,6 +506,8 @@ def find_recipes(blocks):
             "method": mtext,
         }
         why = suspect_title(rec["title"]) or suspect_title(blocks[ti].text.split(" | ")[0])
+        if not why and lo == ti and ti > 0 and blocks[ti].kind == "h" and blocks[ti - 1].kind == "h"                 and blocks[ti - 1].page == blocks[ti].page and not ing[ti - 1] and len(blocks[ti - 1].text) >= 25                 and not SKIP_TITLE_RE.match(blocks[ti - 1].text):
+            why = "two-lines"                 # a heading line sits right above the title: maybe half of it
         if why:
             rec["ctx"] = {"why": why, "raw": blocks[ti].text[:200], "before": ctx_before,
                           "between": [b.text[:160] for b in blocks[hi:a]][:4],
