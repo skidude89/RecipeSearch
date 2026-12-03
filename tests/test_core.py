@@ -437,3 +437,29 @@ def test_title_set_over_two_heading_lines_is_joined():
     assert [r["title"] for r in recs] == ["Gin Fizz"]
     # a trailing pipe with the yield on the next line is not part of the title
     assert extract.clean_title("Roasted Monkfish, White Asparagus, Green Olives |") == "Roasted Monkfish, White Asparagus, Green Olives"
+
+
+def test_title_check_accepts_a_title_wrapped_over_two_lines(env, monkeypatch):
+    from recipesearch import llm
+    db.init()
+    first, second = "Sautéed Veal Sweetbreads, Almond Crumb, Wild", "Garlic with Madeira Sauce | SERVES 6"
+    ctx = {"why": "two-lines", "raw": second, "before": ["Starters", first], "between": [], "after": []}
+    with db.write_lock():
+        c = db.writer()
+        c.execute("insert into books(id,title,format,status) values(1,'T','pdf','ok')")
+        rid = db.insert_recipe(c, 1, {"title": "Garlic with Madeira Sauce", "page": 72, "method": "Cook.",
+                                      "ingredients": ["600g veal sweetbreads", "120g butter", "18 wild garlic leaves"]})
+        c.execute("insert into title_checks(recipe_id,book_id,title0,why,raw,context_json) values(?,?,?,?,?,?)",
+                  (rid, 1, "Garlic with Madeira Sauce", "two-lines", second, json.dumps(ctx)))
+        c.commit()
+    seen = []
+    monkeypatch.setattr(llm, "ask", lambda prompt: seen.append(prompt) or
+                        '{"title": "Sautéed Veal Sweetbreads, Almond Crumb, Wild Garlic with Madeira Sauce"}')
+    out = llm.repair_book(1, log=lambda *a: None, redo=True)
+    assert out.fixed == 1
+    assert db.reader().execute("select title from recipes where id=1").fetchone()[0] == \
+        "Sautéed Veal Sweetbreads, Almond Crumb, Wild Garlic with Madeira Sauce"
+    assert "TWO OR MORE consecutive lines" in seen[0]                     # the general rule is in the prompt
+    # joining a line that is not there is still rejected
+    monkeypatch.setattr(llm, "ask", lambda prompt: '{"title": "Veal Sweetbreads with Truffle Garlic with Madeira Sauce"}')
+    assert llm.repair_book(1, log=lambda *a: None, redo=True).fixed == 0

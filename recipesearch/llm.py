@@ -12,7 +12,8 @@ PROMPT = """You are repairing a cookbook index. Below is text from a book, in re
 The recipe's title was lost in extraction. Decide whether this is a real recipe, and if so which line (copy it exactly) is its title.
 
 Rules:
-- The title is a short dish/drink name, usually Title Case or ALL CAPS, sometimes followed by a subtitle line ("with ..."). Use only a line that appears in BEFORE. Do not invent or rewrite.
+- The title is a short dish/drink name, usually Title Case or ALL CAPS, sometimes followed by a subtitle line ("with ..."). Use only text that appears in BEFORE. Do not invent or rewrite.
+- A title can be set over TWO OR MORE consecutive lines (a long title wraps: "Fillet of Beef, Braised Morels, Smoked Bone Marrow" then "& Red Wine Sauce"). Lines are listed in reading order, so when the lines right before the yield or ingredients read as one dish name, return all of them joined with a single space, each copied exactly. Do not stop at the last line, and do not add a line that belongs to a different recipe or is only a headnote.
 - Headnote sentences, serving info ("Serves 4"), section labels ("For the sauce", "You will need"), page numbers and method steps are NOT titles.
 - If this list is not a standalone recipe (a pantry list, equipment, index, part of the previous recipe), or no line in BEFORE is the title, answer null.
 
@@ -33,7 +34,8 @@ CHECK_PROMPT = """You are repairing a cookbook index. The extractor picked CURRE
 Below are the lines BEFORE it, then CURRENT, then the lines that follow it, then the start of the ingredients.
 
 Rules:
-- Reply with the recipe's real title, copied EXACTLY, either a line from BEFORE or the leading part of CURRENT (for example CURRENT with the text that follows the title cut off). Do not invent, translate or rewrite.
+- Reply with the recipe's real title, copied EXACTLY from BEFORE and/or CURRENT (for example CURRENT with the text that follows the title cut off, or the last BEFORE line(s) plus the title part of CURRENT). Drop any yield ("SERVES 4", "Makes 10") and anything after a "|". Do not invent, translate or rewrite.
+- A title can be set over TWO OR MORE consecutive lines (a long title wraps: "Fillet of Beef, Braised Morels, Smoked Bone Marrow" then "& Red Wine Sauce"). Lines are listed in reading order, so when the lines right before the yield or ingredients read as one dish name, return all of them joined with a single space, each copied exactly. Do not stop at the last line, and do not add a line that belongs to a different recipe or is only a headnote.
 - A title is a short dish/drink name, usually Title Case or ALL CAPS, sometimes with a subtitle line ("with ..."). Headnote sentences, serving info, section labels and method steps are NOT titles.
 - If CURRENT is already the correct title, reply with it unchanged. If you cannot find the real title, reply null.
 
@@ -82,6 +84,17 @@ def norm(s):
     return re.sub(r"[^a-z0-9]+", "", s.lower())
 
 
+def in_context(t, lines, span=4):
+    """True when t is a verbatim piece of the text: inside one line, or across up to `span` consecutive lines
+    (a title wrapped over several heading lines)."""
+    want = norm(t)
+    for i in range(len(lines)):
+        for j in range(i, min(len(lines), i + span)):
+            if want in norm(" ".join(lines[i:j + 1])):
+                return True
+    return False
+
+
 def plausible(t):
     b = extract.Block("h", t, None)
     letters = sum(c.isalpha() for c in t)
@@ -109,7 +122,8 @@ def repair(o):
     if not t or not isinstance(t, str) or t.strip().lower() == "null":
         return None, "null"
     t = t.strip()
-    if len(norm(t)) < 3 or not any(norm(t) in norm(b) for b in before):
+    t = t.split(" | ")[0].strip()
+    if len(norm(t)) < 3 or not in_context(t, before):
         return None, "not-in-context"
     if not plausible(t):
         return None, "implausible"
@@ -136,12 +150,11 @@ def check(o):
     t = extract.clean_title(t.strip())
     if len(norm(t)) < 3:
         return None, "null"
-    pool = [cur] + before
-    if not any(norm(t) in norm(b) for b in pool):
+    if not in_context(t, before + [cur.split(" | ")[0]]):
         return None, "not-in-context"
     if norm(t) == norm(o["title0"]):
         return None, "keep"
-    if extract.suspect_title(t) or not plausible(t):
+    if extract.suspect_title(t, loose=True) or not plausible(t):
         return None, "implausible"
     return t, "ok"
 

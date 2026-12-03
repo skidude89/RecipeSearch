@@ -321,14 +321,15 @@ def headnote_title(blocks, a, lo, ing):
 DANGLING = {"and", "or", "of", "with", "the", "a", "an", "in", "to", "for", "on", "at", "by", "from", "plus", "&"}
 
 
-def suspect_title(t):
+def suspect_title(t, loose=False):
     """Why a chosen title looks wrong, or None. Used to send a recipe's surroundings to the LLM title check.
     Deliberately about *shape* (merged with body text, cut off, yield or page number glued on), not about
-    vocabulary or case, so books with unusual title styles are not flagged wholesale."""
+    vocabulary or case, so books with unusual title styles are not flagged wholesale.
+    loose=True is for judging an answer (a long title wrapped over several lines is fine there)."""
     w = t.split()
     if not w:
         return "empty"
-    if len(w) > 9 or len(t) > 70:
+    if len(w) > (14 if loose else 9) or len(t) > (110 if loose else 70):
         return "long"
     if w[-1].lower() in DANGLING:
         return "cut-off"

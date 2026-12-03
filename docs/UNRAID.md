@@ -106,7 +106,8 @@ then `docker compose up -d`. Change it back to `:latest` to follow new versions 
 
 Without Ollama everything works; this only fixes recipe titles the extractor got wrong. It handles two cases: an
 ingredient list whose title was lost entirely, and a title that looks wrong (a headnote sentence, a title merged with
-the start of the method, one cut off mid-phrase, or one with "SERVES 4" or a page number stuck on). The model can only
+the start of the method, one cut off mid-phrase, one with "SERVES 4" or a page number stuck on, or a long title
+wrapped over two or more lines where only the last line was kept). The model can only
 pick text that is actually on the page, so it can't invent a title. It runs automatically once per book, when the book
 is first indexed.
 
